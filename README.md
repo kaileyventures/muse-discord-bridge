@@ -48,8 +48,8 @@ If you ask again too soon, the bot tells you how many cooldown seconds are left.
 
 | Command | Who | What it does |
 | --- | --- | --- |
-| `!bridge report` | Owner only | Today's usage: weighted questions per user and total |
-| `!bridge kill` | Owner only | Stops the bridge, new questions get a stopped reply |
+| `!bridge report` | Owner only | Today's usage sent to owner DM: weighted questions per user and total |
+| `!bridge kill` | Owner only | Stops the bridge, queued questions refunded, new questions get a stopped reply |
 | `!bridge revive` | Owner only | Starts the bridge again after a kill |
 
 ## How to install
