@@ -14,18 +14,24 @@ The owner keeps full control: no cooldown, no daily limit, only the owner can st
 
 ## Features
 
-- **Thread per conversation** - every question gets its own Discord thread, follow-ups stay in one place
-- **Attachments both ways** - files and photos sent with a question are passed to Muse as attachment URLs
-- **1 minute cooldown per user** - 60 seconds between questions, bot replies with seconds left
-- **Daily limits by role** - new member 5, regular 20, mod 100, reset on a new day
-- **Owner exempt** - no cooldown, no daily limit
-- **Question weighting** - short counts 1, long (over 800 chars) counts 2, very long (over 2000 chars) or file counts 3, capped at 3
-- **One-by-one queue** - questions answered in order, no pile-up
-- **Spam and blocked-words filter** - blocked words, 3+ links, repeated-character spam refused before Muse
-- **Daily usage report** - owner sees weighted usage per user
-- **Kill switch** - owner stops and revives the bridge instantly
-- **Allowlisted channels only** - bot ignores every other channel
-- **Token from environment only** - never in code
+| Feature | What it does |
+| --- | --- |
+| Thread per conversation | Every question gets its own Discord thread, follow-ups stay in one place |
+| Attachments both ways | Files and photos sent with a question are passed to Muse as attachment URLs |
+| 1 minute cooldown per user | 60 seconds between questions, bot replies with seconds left |
+| Daily limits by role | New member 5, regular 20, mod 100, reset on a new day |
+| Owner exempt | No cooldown, no daily limit |
+| Question weighting | Short counts 1, long (over 800 chars) counts 2, very long (over 2000 chars) or file counts 3, capped at 3 |
+| One-by-one queue | Questions answered in order, no pile-up |
+| Spam and blocked-words filter | Blocked words, 3+ links, repeated-character spam refused before Muse |
+| Daily usage report | Owner sees weighted usage per user |
+| Kill switch | Owner stops and revives the bridge instantly |
+| Allowlisted channels only | Bot ignores every other channel |
+| Token from environment only | Never in code |
+| Whole-server cap | 500 weighted questions per day across the server, protects the owner limit |
+| Attachment cap | Max 5 files, 10 MB each, images, text, PDF and JSON only |
+| Ping-safe replies | Answers cannot ping @everyone or roles |
+| Fail-closed channels | Only listed channels work, bot will not start without an owner ID and channel list |
 
 ## How to use
 
