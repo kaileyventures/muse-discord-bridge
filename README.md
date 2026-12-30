@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./banner-v2.svg" alt="discord-muse-bridge banner" width="100%" />
+  <img src="./banner-v3.svg" alt="discord-muse-bridge banner" width="100%" />
 </p>
 
 # muse-discord-bridge
@@ -234,7 +234,7 @@ In plain words: a member asks, the bridge makes sure the question is fair and no
 
 ```text
 muse-discord-bridge/
-├── banner-v2.svg              <- README banner
+├── banner-v3.svg              <- README banner
 ├── README.md                  <- this file
 ├── SETUP.md                   <- short setup checklist
 ├── ROADMAP.md                 <- phases, planning links
