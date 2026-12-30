@@ -1,0 +1,14 @@
+# Changelog
+
+## Added
+- GSD markdown map: project, requirements, roadmap phases, state, codebase docs
+- Discord bridge bot with thread per conversation
+- Cooldown, role daily limits, question weighting, queue
+- Blocked words filter, daily report, kill switch
+- Banner, README, setup guide
+
+## Fixed
+- Nothing yet
+
+## Improved
+- Nothing yet
