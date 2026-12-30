@@ -1,12 +1,12 @@
 # Project State
 
 ## Current Position
-Phase: 1 of 3 (Bridge Core) - complete
+Phase: 1 and 3 of 3 complete (Bridge Core, Owner Controls)
 Next: Phase 2 Live Setup, plan ready in .planning/phases/02-live-setup/PLAN.md, waiting on owner Discord bot token and channel IDs
 
 ## Verified
 - Syntax compile: main + 7 modules + tests passed
-- Unit tests: 44/44 passed (limits, queue, filter, report, weight edges)
+- Unit tests: 50/50 passed (limits, queue, filter, report, weight edges)
 - Security audit done, see .planning/SECURITY.md
 
 ## Decisions Log
@@ -18,4 +18,4 @@ Next: Phase 2 Live Setup, plan ready in .planning/phases/02-live-setup/PLAN.md, 
 - Live adapter needs owner-created Discord bot and env values
 
 ## Session Continuity
-Last work: security audit, extra tests, Phase 2 plan. Resume with live setup step 1.
+Last work: Phase 3 owner limit override and weekly chart. Resume with live setup step 1.

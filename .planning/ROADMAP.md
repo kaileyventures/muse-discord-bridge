@@ -7,7 +7,7 @@ live Muse adapter. Phase 3 adds owner controls and reporting polish.
 ## Phases
 - [x] **Phase 1: Bridge Core** - bot, limits, queue, filter, report, kill switch
 - [ ] **Phase 2: Live Adapter** - real Muse connection, end-to-end test in Discord
-- [ ] **Phase 3: Owner Controls** - limit override command, weekly usage chart
+- [x] **Phase 3: Owner Controls** - limit override command, weekly usage chart
 
 ## Phase Details
 
