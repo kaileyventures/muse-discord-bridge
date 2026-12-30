@@ -1,1 +1,3 @@
-discord.py>=2.3
+# Runtime dependency for the Discord bot.
+# Everything else uses the Python standard library.
+discord.py>=2.3,<3.0
