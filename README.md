@@ -174,8 +174,6 @@ muse-discord-bridge/
 ├── .env.example               <- env template
 ├── .gitignore
 ├── assets/
-│   ├── banner.webp
-│   ├── banner-final.webp
 │   ├── muse-icon.svg          <- Muse icon, color
 │   └── muse-icon.png
 ├── src/

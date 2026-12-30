@@ -1,6 +1,7 @@
 # Changelog
 
 ## Added
+- New SVG banner (Discord to Muse), old banner images removed
 - Fully detailed README: install steps, usage, configuration, limits table, architecture diagram, project tree, security notes, FAQ
 - GSD markdown map: project, requirements, roadmap phases, state, codebase docs
 - Discord bridge bot with thread per conversation
