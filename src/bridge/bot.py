@@ -38,9 +38,11 @@ class BridgeBot(discord.Client):
         if message.author.bot:
             return
         channel_id = getattr(message.channel, "parent_id", None) or message.channel.id
-        if self.config.allowed_channels and channel_id not in self.config.allowed_channels:
+        if channel_id not in self.config.allowed_channels:
             return
         text = message.content.strip()
+        if not text and not message.attachments:
+            return
         if text == "!bridge kill" and message.author.id == self.config.owner_id:
             self.questions.kill()
             await message.channel.send("Bridge stopped. Owner can revive with !bridge revive")
@@ -72,6 +74,8 @@ class BridgeBot(discord.Client):
 
 def run():
     config = Config.from_env()
+    if not config.owner_id or not config.allowed_channels:
+        raise SystemExit("Set OWNER_ID and ALLOWED_CHANNELS in environment first.")
     if not config.token:
         raise SystemExit("Set DISCORD_BOT_TOKEN in environment first. Never put it in code.")
     BridgeBot(config).run(config.token)

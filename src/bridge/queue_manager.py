@@ -3,7 +3,7 @@ import asyncio
 
 class QuestionQueue:
     def __init__(self):
-        self.queue = asyncio.Queue()
+        self.queue = asyncio.Queue(maxsize=50)
         self.enabled = True
 
     async def submit(self, job):
