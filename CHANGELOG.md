@@ -1,6 +1,8 @@
 # Changelog
 
 ## Added
+- Phase 3: owner limit override command `!bridge limit @user N` and `!bridge limit @user reset`, beats the role tier, 0 blocks, saved in the limits file
+- Phase 3: weekly usage chart `!bridge weekly`, 7 days of weighted totals tracked in the limits file, text bar chart sent to owner DM (50 tests total, all passing)
 - MIT licence (LICENSE file) and licence notes in README, ROADMAP and SETUP
 - Docs refreshed after the deep audit: .env.example covers every setting with comments, .gitignore covers the limits file, ROADMAP and SETUP match the current state
 - Security audit in .planning/SECURITY.md, fail-closed channel and owner checks, bounded queue

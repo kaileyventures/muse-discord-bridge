@@ -10,7 +10,7 @@ Chat with your Muse personal agent from Discord, with limits that keep server us
 
 muse-discord-bridge is a small, modular Python bot that connects a Discord server to your Muse agent. A member posts a question in an allowed channel, the bridge opens a thread for that conversation, checks the member's limits, queues the question, passes it to Muse through a clean adapter interface, and posts the reply back in the thread.
 
-The owner keeps full control: no cooldown, no daily limit, only the owner can stop or revive the bridge and pull the daily usage report. Big actions still wait for owner approval inside Muse; Discord users cannot approve them.
+The owner keeps full control: no cooldown, no daily limit, only the owner can stop or revive the bridge, override one member's daily limit, and pull the daily and weekly usage reports. Big actions still wait for owner approval inside Muse; Discord users cannot approve them.
 
 ## Features
 
@@ -25,6 +25,8 @@ The owner keeps full control: no cooldown, no daily limit, only the owner can st
 | One-by-one queue | Questions answered in order, no pile-up |
 | Spam and blocked-words filter | Blocked words, 3+ links, repeated-character spam refused before Muse |
 | Daily usage report | Owner sees weighted usage per user |
+| Owner limit override | Owner sets one member's daily limit with `!bridge limit @user N`, or removes it with `reset`; beats the role tier, `0` blocks |
+| Weekly usage chart | Owner gets a 7-day text bar chart of weighted questions with `!bridge weekly` |
 | Kill switch | Owner stops and revives the bridge; queued questions are refunded and a running reply is dropped |
 | Allowlisted channels only | Bot ignores every other channel |
 | Token from environment only | Never in code |
@@ -49,6 +51,9 @@ If you ask again too soon, the bot tells you how many cooldown seconds are left.
 | Command | Who | What it does |
 | --- | --- | --- |
 | `!bridge report` | Owner only | Today's usage sent to owner DM: weighted questions per user and total |
+| `!bridge weekly` | Owner only | Last 7 days as a text bar chart, sent to owner DM |
+| `!bridge limit @user N` | Owner only | Sets that member's daily limit to N weighted questions, whatever their role tier; `0` blocks them |
+| `!bridge limit @user reset` | Owner only | Removes the override, member goes back to their role tier limit |
 | `!bridge kill` | Owner only | Stops the bridge, queued questions refunded, new questions get a stopped reply |
 | `!bridge revive` | Owner only | Starts the bridge again after a kill |
 
@@ -114,7 +119,7 @@ Out of the box the bridge answers with a stub reply, so you can test Discord, li
 | `NEW_ROLE_IDS` | No | empty | New member role IDs |
 | `DAILY_LIMIT_NEW` / `REGULAR` / `MOD` | No | 5 / 20 / 100 | Weighted daily limit per tier |
 | `GLOBAL_DAILY_LIMIT` | No | 500 | Whole-server weighted cap per day, 0 disables |
-| `LIMITS_FILE` | No | empty | Optional JSON file so daily limits and thread owners survive a restart |
+| `LIMITS_FILE` | No | empty | Optional JSON file so daily limits, limit overrides, weekly history and thread owners survive a restart |
 | `PRIVATE_THREADS` | No | off | `1` for private threads; default public threads are readable by the whole server |
 
 Role tiers match the configured role IDs when set, otherwise Discord role name, case-insensitive:
@@ -139,6 +144,7 @@ Role tiers match the configured role IDs when set, otherwise Discord role name, 
 | Very long / 3+ files | counts 3 | Over 2000 chars, or 3+ files, capped 3 |
 | 1 file | counts 2 | Short question with 1-2 files |
 | Whole server | 500 weighted/day | `GLOBAL_DAILY_LIMIT`, protects the owner limit |
+| Owner override | per member | `!bridge limit @user N` beats the tier until `reset`; saved with `LIMITS_FILE` |
 | Waiting queue | max 3 per user, 50 total | Extra questions refused and not counted |
 | Attachments | max 5, 10 MB each | Images, text, PDF and JSON only |
 
@@ -210,16 +216,16 @@ flowchart TD
 
 In plain words: a member asks, the bridge makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer.
 
-**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **44/44 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
+**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **50/50 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
 
 | Module | Job |
 | --- | --- |
 | `src/bridge/bot.py` | Discord client, threads, commands, wiring |
 | `src/bridge/config.py` | Environment configuration, fail-closed channel list |
-| `src/bridge/limits.py` | Cooldown, daily limits, tiers, weighting |
+| `src/bridge/limits.py` | Cooldown, daily limits, tiers, weighting, owner overrides, 7-day history |
 | `src/bridge/filter.py` | Blocked words and spam checks |
 | `src/bridge/queue_manager.py` | One-by-one queue (max 50), kill switch state |
-| `src/bridge/report.py` | Daily usage report text |
+| `src/bridge/report.py` | Daily report and weekly chart text |
 | `src/bridge/adapter.py` | Muse adapter interface and stub |
 
 ## Project structure
@@ -255,7 +261,8 @@ muse-discord-bridge/
 │   ├── test_audit_fixes.py
 │   ├── test_deep_audit.py
 │   ├── test_security_audit.py
-│   └── test_final_audit.py
+│   ├── test_final_audit.py
+│   └── test_phase3.py
 └── .planning/
     ├── PLAN.md
     ├── PROJECT.md
@@ -298,13 +305,13 @@ muse-discord-bridge/
 
 **Stop in a hurry?** Owner posts `!bridge kill`, revive with `!bridge revive`.
 
-**Who uses it most?** Owner posts `!bridge report`.
+**Who uses it most?** Owner posts `!bridge report` for today, `!bridge weekly` for the last 7 days.
 
 **Stub replies only?** Real Muse not wired yet. Implement `ask()` in `src/bridge/adapter.py`.
 
 **Bot sees empty messages?** Turn on MESSAGE CONTENT INTENT, restart.
 
-**Change limits?** Cooldown via `COOLDOWN_SECONDS`, daily tiers via `DAILY_LIMIT_NEW` / `REGULAR` / `MOD`.
+**Change limits?** Cooldown via `COOLDOWN_SECONDS`, daily tiers via `DAILY_LIMIT_NEW` / `REGULAR` / `MOD`, one member via `!bridge limit @user N` (undo with `!bridge limit @user reset`).
 
 ## Roadmap and changelog
 
