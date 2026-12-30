@@ -73,24 +73,43 @@ class LimitTracker:
             with open(self.path) as handle:
                 data = json.load(handle)
             now = time.time()
+            if not isinstance(data, dict):
+                raise ValueError("limits file is not an object")
             # Overrides and history survive a day change; only today's
-            # per-user usage is day-scoped.
-            self.overrides = {int(k): min(int(v), MAX_OVERRIDE)
-                              for k, v in list(data.get("overrides", {}).items())[:10000]
-                              if int(k) > 0 and int(v) >= 0}
+            # per-user usage is day-scoped. One tampered entry is skipped,
+            # it must not wipe every other user's limits.
+            def clean_map(raw, cap, allow_zero=False):
+                out = {}
+                if not isinstance(raw, dict):
+                    return out
+                for k, v in list(raw.items())[:10000]:
+                    try:
+                        uid, val = int(k), int(v)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(v, bool) or uid <= 0 or val < 0 \
+                            or (val == 0 and not allow_zero):
+                        continue
+                    out[uid] = min(val, cap)
+                return out
+            self.overrides = clean_map(data.get("overrides"), MAX_OVERRIDE, True)
             self.history = {}
-            for day, count in list(data.get("history", {}).items())[:100]:
-                date.fromisoformat(day)  # raises on a tampered key
-                if int(count) > 0:
-                    self.history[day] = min(int(count), 10000000)
-            daily = {int(k): min(int(v), 100000)
-                     for k, v in list(data.get("daily", {}).items())[:10000]
-                     if int(k) > 0 and int(v) > 0}
+            raw_history = data.get("history")
+            if isinstance(raw_history, dict):
+                for day, count in list(raw_history.items())[:100]:
+                    try:
+                        date.fromisoformat(day)
+                        if isinstance(count, bool):
+                            continue
+                        count = int(count)
+                    except (TypeError, ValueError):
+                        continue
+                    if count > 0:
+                        self.history[day] = min(count, 10000000)
+            daily = clean_map(data.get("daily"), 100000)
             if data.get("day") == self.day:
                 self.daily = defaultdict(int, daily)
             elif daily:
-                # File from a previous day: archive its total for the
-                # weekly chart instead of dropping it.
                 try:
                     date.fromisoformat(data.get("day", ""))
                     self.history.setdefault(data["day"], sum(daily.values()))
@@ -99,9 +118,16 @@ class LimitTracker:
             self._prune_history()
             # Clamp future timestamps: a tampered/clock-skewed file must
             # not lock a user out of cooldown for years.
-            self.last_ask = {int(k): min(float(v), now)
-                             for k, v in list(data.get("last_ask", {}).items())[:10000]
-                             if int(k) > 0 and math.isfinite(float(v))}
+            self.last_ask = {}
+            raw_last = data.get("last_ask")
+            if isinstance(raw_last, dict):
+                for k, v in list(raw_last.items())[:10000]:
+                    try:
+                        uid, ts = int(k), float(v)
+                    except (TypeError, ValueError):
+                        continue
+                    if uid > 0 and math.isfinite(ts):
+                        self.last_ask[uid] = min(ts, now)
         except FileNotFoundError:
             pass  # first run
         except Exception:

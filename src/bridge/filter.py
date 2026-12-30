@@ -7,11 +7,12 @@ from functools import lru_cache
 MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 # Exact text types only: text/html renamed .txt must not pass (final audit).
-ALLOWED_TYPES = ("image/", "text/plain", "text/markdown", "text/csv",
-                 "application/pdf", "application/json")
-# Extension must agree with the claimed type (audit #9).
+# Exact types only: "image/evil" or "text/plainx" must not pass by prefix.
 ALLOWED_EXTS = {
-    "image/": {".png", ".jpg", ".jpeg", ".gif", ".webp"},
+    "image/png": {".png"},
+    "image/jpeg": {".jpg", ".jpeg"},
+    "image/gif": {".gif"},
+    "image/webp": {".webp"},
     "text/plain": {".txt", ".log"},
     "text/markdown": {".md"},
     "text/csv": {".csv"},
@@ -85,13 +86,13 @@ def attachments_ok(attachments):
         def field(key):
             return item.get(key) if isinstance(item, dict) else getattr(item, key, None)
         size, ctype, filename = field("size"), field("content_type"), field("filename")
-        if not size or size > MAX_ATTACHMENT_BYTES:
+        if isinstance(size, bool) or not isinstance(size, int) \
+                or not 0 < size <= MAX_ATTACHMENT_BYTES:
             return False, "file too large, max 10 MB"
-        if not ctype or not ctype.lower().startswith(ALLOWED_TYPES):
+        ctype = str(ctype or "").split(";")[0].strip().lower()
+        if ctype not in ALLOWED_EXTS:
             return False, "that file type is not allowed"
         ext = os.path.splitext(str(filename or ""))[1].lower()
-        allowed = next(v for k, v in ALLOWED_EXTS.items()
-                       if ctype.lower().startswith(k))
-        if ext not in allowed:
+        if ext not in ALLOWED_EXTS[ctype]:
             return False, "that file type is not allowed"
     return True, "ok"

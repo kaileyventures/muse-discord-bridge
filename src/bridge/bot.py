@@ -105,8 +105,8 @@ class BridgeBot(discord.Client):
         self.notices[user_id] = now
         try:
             await self._send(author, text)
-        except discord.HTTPException:
-            pass
+        except Exception:
+            pass  # closed DMs etc: a notice must never crash the handler
 
     async def handle_job(self, job):
         # Job is a snapshot taken at submit time (audit #4): later edits
@@ -124,7 +124,7 @@ class BridgeBot(discord.Client):
                         user_id, type(error).__name__)  # never log its text
             reply = "Sorry, something went wrong answering that. Please try again."
         if isinstance(reply, bytes):
-            reply = reply.decode("utf-8", "replace")
+            reply = reply[:MAX_REPLY_CHARS].decode("utf-8", "replace")
         if not isinstance(reply, str):
             failed = True  # non-text reply: do not leak its repr to Discord
             reply = ""
@@ -147,9 +147,14 @@ class BridgeBot(discord.Client):
                 await thread.edit(archived=False)
             except discord.HTTPException:
                 pass  # sending may still unarchive it; try anyway
+        sent_parts = 0
         try:
             for i in range(0, len(reply), 1900):  # Discord caps messages at 2000 chars
+                if sent_parts and not self.questions.enabled:
+                    log.info("reply stopped mid-send after kill for user %s", user_id)
+                    return  # part already delivered: no refund, post no more
                 await self._send(thread, reply[i:i + 1900])
+                sent_parts += 1
         except discord.HTTPException:
             log.warning("could not post reply in thread %s", thread.id)
             if not failed:
@@ -169,7 +174,8 @@ class BridgeBot(discord.Client):
     async def _dm_owner(self, message, text):
         """Usage reports are private: DM the owner, never post in a thread."""
         try:
-            await message.author.send(text, suppress_embeds=True)
+            await message.author.send(text, suppress_embeds=True,
+                                      allowed_mentions=discord.AllowedMentions.none())
         except discord.HTTPException:
             try:
                 await self._send(message.channel, "Could not DM you the report.")
@@ -180,14 +186,16 @@ class BridgeBot(discord.Client):
         """Owner only (checked by caller): !bridge limit @user N sets that
         user's daily limit, !bridge limit @user reset removes it."""
         usage = "Usage: !bridge limit @user <number> or !bridge limit @user reset"
-        mention = re.search(r"<@!?(\d+)>", command)
+        mentions = re.findall(r"<@!?(\d{1,20})>", command)
         parts = command.split()
         # Accept reset before or after the mention; anything else is usage.
+        # Exactly one mention: two mentions must not silently pick the first,
+        # and a giant fake ID must not crash int conversion.
         rest = [p for p in parts[2:] if not re.fullmatch(r"<@!?\d+>", p)]
-        if not mention or len(rest) != 1:
+        if len(mentions) != 1 or len(rest) != 1:
             reply = usage
         else:
-            user_id = int(mention.group(1))
+            user_id = int(mentions[0])
             if rest[0] == "reset":
                 existed = self.limits.clear_override(user_id)
                 log.info("limit override reset for user %s", user_id)
@@ -196,6 +204,8 @@ class BridgeBot(discord.Client):
                          f"User {user_id} had no daily limit override.")
             else:
                 try:
+                    if len(rest[0]) > 6:
+                        raise ValueError
                     limit = int(rest[0])
                     self.limits.set_override(user_id, limit)
                 except ValueError:
@@ -204,10 +214,7 @@ class BridgeBot(discord.Client):
                     log.info("limit override set for user %s to %s",
                              user_id, limit)
                     reply = f"Daily limit for user {user_id} set to {limit}."
-        try:
-            await self._send(message.channel, reply)
-        except discord.HTTPException:
-            pass
+        await self._dm_owner(message, reply)  # a member's limit is private
 
     async def on_message(self, message):
         if message.author.bot:
@@ -221,7 +228,8 @@ class BridgeBot(discord.Client):
             return
         is_owner = message.author.id == self.config.owner_id
         command = " ".join(text.lower().split())
-        if command.startswith("!bridge") and not is_owner:
+        is_command = command == "!bridge" or command.startswith("!bridge ")
+        if is_command and not is_owner:
             return
         if command == "!bridge kill":
             log.info("bridge killed by owner")
@@ -250,7 +258,7 @@ class BridgeBot(discord.Client):
         if command == "!bridge limit" or command.startswith("!bridge limit "):
             await self._limit_command(message, command)
             return
-        if command.startswith("!bridge"):
+        if is_command:
             return  # unknown owner command, not a question
         if not self.questions.enabled:
             await self._notice(message.author, "Bridge is stopped right now.")
@@ -291,7 +299,9 @@ class BridgeBot(discord.Client):
         # threads (final audit race).
         waiting = (self.questions.per_key.get(message.author.id, 0)
                    + self.inflight.get(message.author.id, 0))
-        if not self.questions.can_accept(message.author.id, cap) or waiting >= cap:
+        total_waiting = self.questions.queue.qsize() + sum(self.inflight.values())
+        if not self.questions.can_accept(message.author.id, cap) or waiting >= cap \
+                or total_waiting >= self.questions.queue.maxsize:
             await self._notice(message.author,
                                "Queue is full, or you already have "
                                f"{cap} questions waiting. "

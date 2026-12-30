@@ -21,7 +21,7 @@ class QuestionQueue:
         this user already has max_per_key questions waiting."""
         if not self.enabled:
             return False
-        if key is not None and max_per_key and self.per_key[key] >= max_per_key:
+        if key is not None and max_per_key and self.per_key.get(key, 0) >= max_per_key:
             return False
         try:
             self.queue.put_nowait((job, key))
