@@ -57,10 +57,15 @@ class LimitTracker:
                 data = json.load(handle)
             if data.get("day") != self.day:
                 return  # yesterday's usage does not carry over
+            now = time.time()
             self.daily = defaultdict(int, {int(k): min(int(v), 100000)
-                                           for k, v in data["daily"].items() if int(v) > 0})
-            self.last_ask = {int(k): float(v) for k, v in data["last_ask"].items()
-                             if math.isfinite(float(v))}
+                                           for k, v in list(data["daily"].items())[:10000]
+                                           if int(k) > 0 and int(v) > 0})
+            # Clamp future timestamps: a tampered/clock-skewed file must
+            # not lock a user out of cooldown for years.
+            self.last_ask = {int(k): min(float(v), now)
+                             for k, v in list(data["last_ask"].items())[:10000]
+                             if int(k) > 0 and math.isfinite(float(v))}
         except FileNotFoundError:
             pass  # first run
         except Exception:
@@ -97,7 +102,7 @@ class LimitTracker:
         if today != self.day:
             self.day = today
             self.daily.clear()
-            self.last_ask.clear()
+            # last_ask kept: cooldown must not reset at midnight.
             self._save()
             return True
         return False
@@ -109,7 +114,12 @@ class LimitTracker:
         self._roll_day()
         weight = max(1, weight)
         now = time.time() if now is None else now
-        elapsed = max(0, now - self.last_ask.get(user_id, 0))  # clock skew safe
+        last = self.last_ask.get(user_id, 0)
+        if last > now:
+            # Future timestamp = clock skew/tamper: restart the cooldown
+            # from now, never lock the user out for years.
+            last = self.last_ask[user_id] = now
+        elapsed = max(0, now - last)
         if elapsed < self.cooldown:
             return False, f"cooldown {math.ceil(self.cooldown - elapsed)}s left"
         if self.global_limit and sum(self.daily.values()) + weight > self.global_limit:

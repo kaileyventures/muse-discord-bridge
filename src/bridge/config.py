@@ -6,6 +6,15 @@ from dataclasses import dataclass, field
 def _ids(name):
     return {int(x) for x in os.environ.get(name, "").split(",") if x.strip()}
 
+def _private_threads() -> bool:
+    # Typo must not silently fall back to public threads (privacy).
+    value = os.environ.get("PRIVATE_THREADS", "").strip().lower()
+    if value in ("", "0", "false", "no"):
+        return False
+    if value in ("1", "true", "yes"):
+        return True
+    raise SystemExit("PRIVATE_THREADS must be 1 or 0.")
+
 @dataclass
 class Config:
     token: str = field(default="", repr=False)
@@ -45,13 +54,16 @@ class Config:
             allowed_channels=allowed,
             cooldown_seconds=min(max(0, cooldown), 86400),
             daily_limits={k: min(max(0, v), 100000) for k, v in daily.items()},
-            blocked_words=[w.strip().lower() for w in os.environ.get("BLOCKED_WORDS", "").split(",") if w.strip()],
+            # Cap + dedupe: thousands of words made every message slow.
+            blocked_words=list(dict.fromkeys(
+                w.strip().lower()[:100]
+                for w in os.environ.get("BLOCKED_WORDS", "").split(",")
+                if w.strip()))[:500],
             mod_role_ids=mod_roles,
             new_role_ids=new_roles,
             global_daily_limit=min(max(0, global_limit), 1000000),
             limits_file=os.environ.get("LIMITS_FILE", "").strip(),
-            private_threads=os.environ.get("PRIVATE_THREADS", "").strip().lower()
-                in ("1", "true", "yes"),
+            private_threads=_private_threads(),
         )
         # Audit #20: a typo'd 0 must not silently remove a protection.
         if config.global_daily_limit == 0:

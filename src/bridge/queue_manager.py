@@ -45,8 +45,9 @@ class QuestionQueue:
                     await handler(job)
                 elif on_drop:
                     await on_drop(job)  # killed while waiting: refund, do not vanish
-            except Exception:
-                logging.exception("queue job failed")  # audit #15, no text logged
+            except Exception as error:
+                # Type only: exception text can carry URLs/secrets.
+                logging.warning("queue job failed: %s", type(error).__name__)
             finally:
                 self._done_key(key)
                 self.queue.task_done()

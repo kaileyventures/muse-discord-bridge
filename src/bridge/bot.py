@@ -36,6 +36,7 @@ class BridgeBot(discord.Client):
                                    config.limits_file)
         self.questions = QuestionQueue()
         self.notices = {}       # user_id -> last notice time, stops reply floods
+        self.inflight = {}      # user_id -> thread creations in progress
         self.thread_owners = self._load_thread_owners()  # thread_id -> user_id
 
     # Thread owners persist beside the limits file (audit #3); unknown
@@ -49,7 +50,9 @@ class BridgeBot(discord.Client):
             return {}
         try:
             with open(path) as handle:
-                return {int(k): int(v) for k, v in json.load(handle).items()}
+                return {int(k): int(v) for k, v in
+                        list(json.load(handle).items())[:1000]
+                        if int(k) > 0 and int(v) > 0}
         except FileNotFoundError:
             return {}
         except Exception:
@@ -94,8 +97,10 @@ class BridgeBot(discord.Client):
         now = time.time()
         if now - self.notices.get(user_id, 0) < NOTICE_EVERY:
             return
-        if len(self.notices) > 1000:
+        if len(self.notices) >= 1000 and user_id not in self.notices:
             self.notices = {u: t for u, t in self.notices.items() if now - t < NOTICE_EVERY}
+            if len(self.notices) >= 1000:
+                return  # flood of distinct users: skip notice, stay bounded
         self.notices[user_id] = now
         try:
             await self._send(author, text)
@@ -112,13 +117,17 @@ class BridgeBot(discord.Client):
                 self.adapter.ask(text, attachments, user_id, thread.id,
                                  is_owner=is_owner),
                 timeout=ADAPTER_TIMEOUT)
-        except Exception:
+        except Exception as error:
             failed = True
-            log.exception("adapter failed for user %s", user_id)
+            log.warning("adapter failed for user %s: %s",
+                        user_id, type(error).__name__)  # never log its text
             reply = "Sorry, something went wrong answering that. Please try again."
         if isinstance(reply, bytes):
             reply = reply.decode("utf-8", "replace")
-        reply = str(reply or "").strip()
+        if not isinstance(reply, str):
+            failed = True  # non-text reply: do not leak its repr to Discord
+            reply = ""
+        reply = reply.strip()
         if not reply:
             failed = True
             reply = "Sorry, I got an empty reply. Please try again."
@@ -132,13 +141,18 @@ class BridgeBot(discord.Client):
                 self.limits.refund(user_id, weight)
             log.info("reply dropped after kill for user %s", user_id)
             return
-        try:
-            if getattr(thread, "archived", False):
+        if getattr(thread, "archived", False):
+            try:
                 await thread.edit(archived=False)
+            except discord.HTTPException:
+                pass  # sending may still unarchive it; try anyway
+        try:
             for i in range(0, len(reply), 1900):  # Discord caps messages at 2000 chars
                 await self._send(thread, reply[i:i + 1900])
         except discord.HTTPException:
             log.warning("could not post reply in thread %s", thread.id)
+            if not failed:
+                self.limits.refund(user_id, weight)  # answer never arrived
 
     async def drop_job(self, job):
         """Job dropped by the kill switch: refund and tell the user."""
@@ -169,20 +183,29 @@ class BridgeBot(discord.Client):
             log.info("bridge killed by owner")
             for job in self.questions.kill():
                 await self.drop_job(job)
-            await self._send(message.channel,
-                             "Bridge stopped. Owner can revive with !bridge revive")
+            try:
+                await self._send(message.channel,
+                                 "Bridge stopped. Owner can revive with !bridge revive")
+            except discord.HTTPException:
+                pass
             return
         if command == "!bridge revive":
             log.info("bridge revived by owner")
             self.questions.revive()
-            await self._send(message.channel, "Bridge running again.")
+            try:
+                await self._send(message.channel, "Bridge running again.")
+            except discord.HTTPException:
+                pass
             return
         if command == "!bridge report":
             try:  # usage IDs are private: DM the owner, never post in a thread
                 await message.author.send(daily_report(self.limits.usage()),
                                           suppress_embeds=True)
             except discord.HTTPException:
-                await self._send(message.channel, "Could not DM you the report.")
+                try:
+                    await self._send(message.channel, "Could not DM you the report.")
+                except discord.HTTPException:
+                    pass
             return
         if command.startswith("!bridge"):
             return  # unknown owner command, not a question
@@ -220,52 +243,75 @@ class BridgeBot(discord.Client):
             await self._notice(message.author, f"Please wait: {reason}")
             return
         cap = MAX_QUEUED_OWNER if is_owner else MAX_QUEUED_PER_USER
-        if not self.questions.can_accept(message.author.id, cap):
-            # Audit #2: refuse before recording or creating any thread.
+        # Reserve a slot before any await: concurrent messages from one
+        # user must not all pass the cap check, then race to create
+        # threads (final audit race).
+        waiting = (self.questions.per_key.get(message.author.id, 0)
+                   + self.inflight.get(message.author.id, 0))
+        if not self.questions.can_accept(message.author.id, cap) or waiting >= cap:
             await self._notice(message.author,
                                "Queue is full, or you already have "
                                f"{cap} questions waiting. "
                                "It does not count against your limit.")
             return
-        self.limits.record(message.author.id, weight)
-        name = clean_name(message.author.display_name)
-        if is_blocked(name, self.config.blocked_words):
-            name = "member"
+        self.inflight[message.author.id] = self.inflight.get(message.author.id, 0) + 1
+        thread = None
         try:
+            self.limits.record(message.author.id, weight)
+            name = clean_name(message.author.display_name)
+            if is_blocked(name, self.config.blocked_words):
+                name = "member"
             if in_thread:
                 thread = message.channel
             elif self.config.private_threads:
-                # Audit #5: private thread, only starter + bot + mods see it.
+                # No message= here: discord.py ignores type when a message
+                # is passed and always makes a PUBLIC thread (final audit).
                 thread = await message.channel.create_thread(
-                    name=f"Question by {name}"[:90], message=message,
-                    type=discord.ChannelType.private_thread, invitable=False)
+                    name=f"Question by {name}"[:90],
+                    type=discord.ChannelType.private_thread, invitable=True)
+                await thread.add_user(message.author)
             else:
                 thread = await message.create_thread(
                     name=f"Question by {name}"[:90])
-        except discord.HTTPException:
-            self.limits.refund(message.author.id, weight)
-            await self._notice(message.author,
-                               "Could not open a thread for that. Please try again.")
-            return
-        if thread.id not in self.thread_owners:
-            if len(self.thread_owners) > 1000:
-                self.thread_owners.pop(next(iter(self.thread_owners)))
-            self.thread_owners[thread.id] = message.author.id
-            self._save_thread_owners()
-        job = (message.author.id, thread, weight,
-               text or "(attachment only, no text)",
-               [a.url for a in message.attachments], is_owner)
-        if not await self.questions.submit(job, message.author.id, cap):
-            self.limits.refund(message.author.id, weight)
             if not in_thread:
+                # Only bot-created threads get an owner record; the owner
+                # asking in an unknown thread must not claim it.
+                if len(self.thread_owners) >= 1000:
+                    self.thread_owners.pop(next(iter(self.thread_owners)))
+                self.thread_owners[thread.id] = message.author.id
+                self._save_thread_owners()
+            job = (message.author.id, thread, weight,
+                   text or "(attachment only, no text)",
+                   [a.url for a in message.attachments], is_owner)
+            if not await self.questions.submit(job, message.author.id, cap):
+                self.limits.refund(message.author.id, weight)
+                if not in_thread:
+                    try:
+                        await thread.delete()  # no empty-thread spam
+                    except discord.HTTPException:
+                        pass
+                await self._notice(message.author,
+                                   "Queue is full, stopped, or you already have "
+                                   f"{cap} questions waiting. "
+                                   "It does not count against your limit.")
+        except Exception as error:
+            # Any failure after recording: refund, clean up, tell the user.
+            log.warning("question setup failed for user %s: %s",
+                        message.author.id, type(error).__name__)
+            self.limits.refund(message.author.id, weight)
+            if thread is not None and not in_thread:
                 try:
-                    await thread.delete()  # no empty-thread spam (audit #2)
-                except discord.HTTPException:
+                    await thread.delete()
+                except Exception:
                     pass
             await self._notice(message.author,
-                               "Queue is full, stopped, or you already have "
-                               f"{cap} questions waiting. "
-                               "It does not count against your limit.")
+                               "Could not open a thread for that. Please try again.")
+        finally:
+            left = self.inflight.get(message.author.id, 1) - 1
+            if left > 0:
+                self.inflight[message.author.id] = left
+            else:
+                self.inflight.pop(message.author.id, None)
 
 def run():
     logging.basicConfig(level=logging.INFO,

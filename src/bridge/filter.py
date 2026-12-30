@@ -2,14 +2,19 @@
 import os
 import re
 import unicodedata
+from functools import lru_cache
 
 MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
-ALLOWED_TYPES = ("image/", "text/", "application/pdf", "application/json")
+# Exact text types only: text/html renamed .txt must not pass (final audit).
+ALLOWED_TYPES = ("image/", "text/plain", "text/markdown", "text/csv",
+                 "application/pdf", "application/json")
 # Extension must agree with the claimed type (audit #9).
 ALLOWED_EXTS = {
     "image/": {".png", ".jpg", ".jpeg", ".gif", ".webp"},
-    "text/": {".txt", ".md", ".csv", ".log"},
+    "text/plain": {".txt", ".log"},
+    "text/markdown": {".md"},
+    "text/csv": {".csv"},
     "application/pdf": {".pdf"},
     "application/json": {".json"},
 }
@@ -28,6 +33,13 @@ def _norm(text: str) -> str:
 def _norm_blocked(text: str) -> str:
     return _norm(text).translate(_FOLD)
 
+@lru_cache(maxsize=512)
+def _blocked_pattern(word: str):
+    parts = [re.escape(p) for p in word.split()]
+    return re.compile(r"(?<![a-z0-9])" + r"[^a-z0-9]+".join(
+        r"[^a-z0-9]*".join(map(re.escape, part)) for part in parts
+    ) + r"(?![a-z0-9])")
+
 def is_blocked(text: str, blocked_words) -> bool:
     """Word-boundary match, so 'ass' does not block 'class', but
     separator, leet and homoglyph evasion is still caught."""
@@ -36,11 +48,7 @@ def is_blocked(text: str, blocked_words) -> bool:
         word = _norm_blocked(str(word)).strip()
         if not word or len(word) > 100:
             continue
-        parts = [re.escape(p) for p in word.split()]
-        pattern = r"(?<![a-z0-9])" + r"[^a-z0-9]+".join(
-            r"[^a-z0-9]*".join(map(re.escape, part)) for part in parts
-        ) + r"(?![a-z0-9])"
-        if re.search(pattern, lowered):
+        if _blocked_pattern(word).search(lowered):
             return True
     return False
 
@@ -48,7 +56,7 @@ def looks_like_spam(text: str) -> bool:
     lowered = _norm(text)
     if len(re.findall(r"https?://|www\.", lowered)) >= 3:
         return True
-    if re.search(r"discord(?:app)?\.com/invite/|discord\.gg/", lowered):
+    if re.search(r"discord(?:app)?\.com/invite\b|discord\.gg\b", lowered):
         return True  # server invite links are spam here (audit #11)
     if "@everyone" in lowered or "@here" in lowered:
         return True
