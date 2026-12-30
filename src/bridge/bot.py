@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 
@@ -11,7 +12,7 @@ from .config import Config
 from .limits import LimitTracker, question_weight, tier_of
 from .filter import attachments_ok, clean_name, is_blocked, looks_like_spam
 from .queue_manager import QuestionQueue
-from .report import daily_report
+from .report import daily_report, weekly_report
 from .adapter import StubAdapter
 
 log = logging.getLogger("bridge")  # audit #15: ids and actions, never text/token
@@ -165,6 +166,49 @@ class BridgeBot(discord.Client):
         except discord.HTTPException:
             pass
 
+    async def _dm_owner(self, message, text):
+        """Usage reports are private: DM the owner, never post in a thread."""
+        try:
+            await message.author.send(text, suppress_embeds=True)
+        except discord.HTTPException:
+            try:
+                await self._send(message.channel, "Could not DM you the report.")
+            except discord.HTTPException:
+                pass
+
+    async def _limit_command(self, message, command):
+        """Owner only (checked by caller): !bridge limit @user N sets that
+        user's daily limit, !bridge limit @user reset removes it."""
+        usage = "Usage: !bridge limit @user <number> or !bridge limit @user reset"
+        mention = re.search(r"<@!?(\d+)>", command)
+        parts = command.split()
+        # Accept reset before or after the mention; anything else is usage.
+        rest = [p for p in parts[2:] if not re.fullmatch(r"<@!?\d+>", p)]
+        if not mention or len(rest) != 1:
+            reply = usage
+        else:
+            user_id = int(mention.group(1))
+            if rest[0] == "reset":
+                existed = self.limits.clear_override(user_id)
+                log.info("limit override reset for user %s", user_id)
+                reply = (f"Daily limit override removed for user {user_id}."
+                         if existed else
+                         f"User {user_id} had no daily limit override.")
+            else:
+                try:
+                    limit = int(rest[0])
+                    self.limits.set_override(user_id, limit)
+                except ValueError:
+                    reply = usage
+                else:
+                    log.info("limit override set for user %s to %s",
+                             user_id, limit)
+                    reply = f"Daily limit for user {user_id} set to {limit}."
+        try:
+            await self._send(message.channel, reply)
+        except discord.HTTPException:
+            pass
+
     async def on_message(self, message):
         if message.author.bot:
             return
@@ -198,14 +242,13 @@ class BridgeBot(discord.Client):
                 pass
             return
         if command == "!bridge report":
-            try:  # usage IDs are private: DM the owner, never post in a thread
-                await message.author.send(daily_report(self.limits.usage()),
-                                          suppress_embeds=True)
-            except discord.HTTPException:
-                try:
-                    await self._send(message.channel, "Could not DM you the report.")
-                except discord.HTTPException:
-                    pass
+            await self._dm_owner(message, daily_report(self.limits.usage()))
+            return
+        if command == "!bridge weekly":
+            await self._dm_owner(message, weekly_report(self.limits.weekly()))
+            return
+        if command == "!bridge limit" or command.startswith("!bridge limit "):
+            await self._limit_command(message, command)
             return
         if command.startswith("!bridge"):
             return  # unknown owner command, not a question

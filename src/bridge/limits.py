@@ -1,4 +1,5 @@
-"""Cooldown, daily limits, role tiers, question weighting."""
+"""Cooldown, daily limits, role tiers, question weighting, owner
+per-user limit overrides and 7-day usage history."""
 import json
 import logging
 import math
@@ -6,6 +7,9 @@ import os
 import tempfile
 import time
 from collections import defaultdict
+from datetime import date, timedelta
+
+MAX_OVERRIDE = 100000  # sanity cap for an owner-set daily limit
 
 def question_weight(text: str, attachments=0) -> int:
     count = int(attachments) if isinstance(attachments, (int, bool)) else len(attachments or [])
@@ -46,8 +50,21 @@ class LimitTracker:
         self.path = path or ""
         self.last_ask = {}
         self.daily = defaultdict(int)
+        self.overrides = {}  # user_id -> owner-set daily limit (Phase 3)
+        self.history = {}    # "YYYY-MM-DD" -> weighted total that day
         self.day = time.strftime("%Y-%m-%d", time.gmtime())  # UTC day
         self._load()
+
+    def _prune_history(self):
+        """Keep only the last 7 days, today included."""
+        try:
+            today = date.fromisoformat(self.day)
+        except ValueError:
+            self.history = {}
+            return
+        keep = {(today - timedelta(days=i)).isoformat() for i in range(7)}
+        self.history = {d: c for d, c in self.history.items()
+                        if d in keep and c > 0}
 
     def _load(self):
         if not self.path:
@@ -55,22 +72,43 @@ class LimitTracker:
         try:
             with open(self.path) as handle:
                 data = json.load(handle)
-            if data.get("day") != self.day:
-                return  # yesterday's usage does not carry over
             now = time.time()
-            self.daily = defaultdict(int, {int(k): min(int(v), 100000)
-                                           for k, v in list(data["daily"].items())[:10000]
-                                           if int(k) > 0 and int(v) > 0})
+            # Overrides and history survive a day change; only today's
+            # per-user usage is day-scoped.
+            self.overrides = {int(k): min(int(v), MAX_OVERRIDE)
+                              for k, v in list(data.get("overrides", {}).items())[:10000]
+                              if int(k) > 0 and int(v) >= 0}
+            self.history = {}
+            for day, count in list(data.get("history", {}).items())[:100]:
+                date.fromisoformat(day)  # raises on a tampered key
+                if int(count) > 0:
+                    self.history[day] = min(int(count), 10000000)
+            daily = {int(k): min(int(v), 100000)
+                     for k, v in list(data.get("daily", {}).items())[:10000]
+                     if int(k) > 0 and int(v) > 0}
+            if data.get("day") == self.day:
+                self.daily = defaultdict(int, daily)
+            elif daily:
+                # File from a previous day: archive its total for the
+                # weekly chart instead of dropping it.
+                try:
+                    date.fromisoformat(data.get("day", ""))
+                    self.history.setdefault(data["day"], sum(daily.values()))
+                except (ValueError, TypeError):
+                    pass
+            self._prune_history()
             # Clamp future timestamps: a tampered/clock-skewed file must
             # not lock a user out of cooldown for years.
             self.last_ask = {int(k): min(float(v), now)
-                             for k, v in list(data["last_ask"].items())[:10000]
+                             for k, v in list(data.get("last_ask", {}).items())[:10000]
                              if int(k) > 0 and math.isfinite(float(v))}
         except FileNotFoundError:
             pass  # first run
         except Exception:
             # Audit #14: never silently reset limits on a corrupt file.
             logging.warning("limits file %s unreadable, starting fresh", self.path)
+            self.daily, self.last_ask = defaultdict(int), {}
+            self.overrides, self.history = {}, {}
 
     def _save(self):
         if not self.path:
@@ -86,7 +124,9 @@ class LimitTracker:
                 os.fchmod(fd, 0o600)  # user IDs inside: owner-only
                 with os.fdopen(fd, "w") as handle:
                     json.dump({"day": self.day, "daily": dict(self.daily),
-                               "last_ask": self.last_ask}, handle)
+                               "last_ask": self.last_ask,
+                               "overrides": self.overrides,
+                               "history": self.history}, handle)
                 os.replace(tmp, self.path)
             except BaseException:
                 try:
@@ -100,9 +140,16 @@ class LimitTracker:
     def _roll_day(self) -> bool:
         today = time.strftime("%Y-%m-%d", time.gmtime())
         if today != self.day:
+            # Archive the finished day for the weekly chart; the live
+            # per-user total is authoritative over the running history.
+            total = sum(self.daily.values())
+            if total > 0:
+                self.history[self.day] = total
             self.day = today
             self.daily.clear()
+            self._prune_history()
             # last_ask kept: cooldown must not reset at midnight.
+            # Overrides kept: they last until the owner resets them.
             self._save()
             return True
         return False
@@ -124,7 +171,9 @@ class LimitTracker:
             return False, f"cooldown {math.ceil(self.cooldown - elapsed)}s left"
         if self.global_limit and sum(self.daily.values()) + weight > self.global_limit:
             return False, "daily limit for the whole server reached"
-        limit = self.daily_limits.get(tier, self.daily_limits.get("regular", 20))
+        # Owner override beats the role tier for that one user.
+        limit = self.overrides.get(
+            user_id, self.daily_limits.get(tier, self.daily_limits.get("regular", 20)))
         if self.daily.get(user_id, 0) + weight > limit:
             return False, f"daily limit {limit} reached"
         return True, "ok"
@@ -135,7 +184,36 @@ class LimitTracker:
         self._roll_day()
         self.last_ask[user_id] = time.time() if now is None else now
         self.daily[user_id] += max(1, weight)
+        self.history[self.day] = self.history.get(self.day, 0) + max(1, weight)
         self._save()
+
+    def set_override(self, user_id: int, limit: int):
+        """Owner-set daily limit for one user; 0 blocks them."""
+        if isinstance(limit, bool) or not isinstance(limit, int) \
+                or not 0 <= limit <= MAX_OVERRIDE or user_id <= 0:
+            raise ValueError("limit must be a whole number "
+                             f"between 0 and {MAX_OVERRIDE}")
+        self._roll_day()
+        self.overrides[user_id] = limit
+        self._save()
+
+    def clear_override(self, user_id: int) -> bool:
+        """Remove an override; True if one existed."""
+        self._roll_day()
+        existed = self.overrides.pop(user_id, None) is not None
+        if existed:
+            self._save()
+        return existed
+
+    def weekly(self):
+        """[(day, weighted total)] for the last 7 days, oldest first.
+        Today's total is the live per-user sum, never a stale copy."""
+        self._roll_day()
+        today = date.fromisoformat(self.day)
+        days = [(today - timedelta(days=i)).isoformat()
+                for i in range(6, -1, -1)]
+        return [(day, sum(self.daily.values()) if day == self.day
+                 else self.history.get(day, 0)) for day in days]
 
     def usage(self):
         self._roll_day()
@@ -147,10 +225,18 @@ class LimitTracker:
             return
         if self._roll_day():
             return  # recorded yesterday, already reset: nothing to give back
-        left = self.daily.get(user_id, 0) - max(1, weight)
+        before = self.daily.get(user_id, 0)
+        left = before - max(1, weight)
         if left > 0:
             self.daily[user_id] = left
         else:
             self.daily.pop(user_id, None)
+        # Weekly chart counts answered questions only, same as daily;
+        # only give back what was actually recorded for this user.
+        removed = before - max(left, 0)
+        self.history[self.day] = max(
+            0, self.history.get(self.day, 0) - removed)
+        if not self.history[self.day]:
+            self.history.pop(self.day, None)
         # Cooldown stays (audit #2): a refund must not enable repeat spam.
         self._save()
