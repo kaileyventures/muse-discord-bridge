@@ -8,7 +8,7 @@ Chat with your Muse personal agent from Discord, with limits that keep server us
 
 ## What it is
 
-muse-discord-bridge is a small, modular Python bot that connects a Discord server to your Muse agent. A member posts a question in an allowed channel, the bridge opens a thread for that conversation, checks the member's limits, queues the question, passes it to Muse through a clean adapter interface, and posts the reply back in the thread.
+muse-discord-bridge is a small, modular Python bot that connects a Discord server to your Muse agent. A member posts a question in an allowed channel, the bridge checks the filter and the member's limits first, opens a thread for that conversation, queues the question, passes it to Muse through a clean adapter interface, and posts the reply back in the thread. Follow-ups posted inside that thread stay in the same thread - no new thread per message. A new question in the main channel starts a new thread.
 
 The owner keeps full control: no cooldown, no daily limit, only the owner can stop or revive the bridge, override one member's daily limit, and pull the daily and weekly usage reports. Big actions still wait for owner approval inside Muse; Discord users cannot approve them.
 
@@ -16,22 +16,22 @@ The owner keeps full control: no cooldown, no daily limit, only the owner can st
 
 | Feature | What it does |
 | --- | --- |
-| Thread per conversation | Every question gets its own Discord thread, follow-ups stay in one place |
+| Thread per conversation | A question in the main channel opens one thread; follow-ups inside that thread are answered there, no new thread per message. Only the member who started the thread can ask in it |
 | Attachments in | Files and photos sent with a question are passed to Muse as attachment URLs; replies are text |
-| 1 minute cooldown per user | 60 seconds between questions, bot DMs the seconds left |
-| Daily limits by role | New member 5, regular 20, mod 100, reset on a new day |
+| 1 minute cooldown per user | 60 seconds between questions (follow-ups in your thread count too), bot DMs the seconds left |
+| Daily limits by role | New member 5, regular 20, mod 100 weighted questions, reset at UTC midnight |
 | Owner exempt | No cooldown, no daily limit |
-| Question weighting | Short counts 1, long (over 800 chars) or 1 file counts 2, very long (over 2000 chars) or 3+ files counts 3, capped at 3 |
-| One-by-one queue | Questions answered in order, no pile-up |
-| Spam and blocked-words filter | Blocked words, 3+ links, repeated-character spam refused before Muse |
-| Daily usage report | Owner sees weighted usage per user |
-| Owner limit override | Owner sets one member's daily limit with `!bridge limit @user N`, or removes it with `reset`; beats the role tier, `0` blocks |
+| Question weighting | Short counts 1; long (over 800 chars) or 1-2 files counts 2; very long (over 2000 chars), 3+ files, or long with a file counts 3 (cap) |
+| One-by-one queue | Questions answered in order, max 50 waiting (3 per member, 10 for the owner), no pile-up |
+| Spam and blocked-words filter | Blocked words (also in filenames), 3+ links, Discord invites, @everyone/@here, 6+ mentions and repeated-character spam refused before Muse |
+| Daily usage report | Owner sees weighted usage per member (owner's own use is not counted) |
+| Owner limit override | Owner sets one member's daily limit with `!bridge limit @user N`, or removes it with `reset`; beats the role tier, `0` blocks, confirmation comes by DM |
 | Weekly usage chart | Owner gets a 7-day text bar chart of weighted questions with `!bridge weekly` |
 | Kill switch | Owner stops and revives the bridge; queued questions are refunded and a running reply is dropped |
 | Allowlisted channels only | Bot ignores every other channel |
 | Token from environment only | Never in code |
 | Whole-server cap | 500 weighted questions per day across the server, protects the owner limit |
-| Attachment cap | Max 5 files, 10 MB each, images, text, PDF and JSON only |
+| Attachment cap | Max 5 files, 10 MB each, PNG/JPG/GIF/WebP, TXT/LOG/MD/CSV, PDF and JSON only, extension must match the type |
 | Ping-safe replies | Answers cannot ping @everyone or roles |
 | Fail-closed channels | Only listed channels work, bot will not start without an owner ID and channel list |
 
@@ -42,17 +42,19 @@ The owner keeps full control: no cooldown, no daily limit, only the owner can st
 1. Go to a channel where the bridge is allowed to work.
 2. Post your question as a normal message. You can attach files or photos. Mentioning the bot is not required.
 3. The bridge opens a thread named after you and posts the answer there.
-4. Ask follow-ups inside that same thread.
+4. Ask follow-ups inside that same thread. Each follow-up is answered in that thread - the bot does not open a new thread for every message. Only you can ask in your thread; another member posting there is refused. Asking again in the main channel starts a fresh thread. Editing a message does not send a new question.
 
-If you ask again too soon, the bot tells you how many cooldown seconds are left. If you hit your daily limit, it tells you your tier limit.
+If you ask again too soon, the bot DMs you how many cooldown seconds are left. If you hit your daily limit, it DMs you your limit. Notices come by DM (at most one a minute), so allow DMs from server members or you will not see them.
 
 ### Commands
+
+Commands work in an allowed channel or its threads, not in DM, and must be typed exactly as shown. Members typing them are ignored.
 
 | Command | Who | What it does |
 | --- | --- | --- |
 | `!bridge report` | Owner only | Today's usage sent to owner DM: weighted questions per user and total |
 | `!bridge weekly` | Owner only | Last 7 days as a text bar chart, sent to owner DM |
-| `!bridge limit @user N` | Owner only | Sets that member's daily limit to N weighted questions, whatever their role tier; `0` blocks them |
+| `!bridge limit @user N` | Owner only | Sets that member's daily limit to N weighted questions, whatever their role tier; `0` blocks them; confirmation by DM |
 | `!bridge limit @user reset` | Owner only | Removes the override, member goes back to their role tier limit |
 | `!bridge kill` | Owner only | Stops the bridge, queued questions refunded, new questions get a stopped reply |
 | `!bridge revive` | Owner only | Starts the bridge again after a kill |
@@ -135,18 +137,18 @@ Role tiers match the configured role IDs when set, otherwise Discord role name, 
 
 | Rule | Value | Notes |
 | --- | --- | --- |
-| Cooldown | 60 seconds per user | Owner exempt, reply shows seconds left |
-| Daily, new member | 5 weighted | Resets new day |
-| Daily, regular | 20 weighted | Resets new day |
-| Daily, mod | 100 weighted | Resets new day |
+| Cooldown | 60 seconds per user | Owner exempt, DM shows seconds left; thread follow-ups count too |
+| Daily, new member | 5 weighted | Resets at UTC midnight |
+| Daily, regular | 20 weighted | Resets at UTC midnight |
+| Daily, mod | 100 weighted | Resets at UTC midnight |
 | Short question | counts 1 | Up to 800 chars, no file |
-| Long question | counts 2 | Over 800 chars |
-| Very long / 3+ files | counts 3 | Over 2000 chars, or 3+ files, capped 3 |
+| Long question | counts 2 | Over 800 chars, no file |
+| Very long / 3+ files / long + file | counts 3 | Over 2000 chars, or 3+ files, or over 800 chars with a file; cap 3 |
 | 1 file | counts 2 | Short question with 1-2 files |
 | Whole server | 500 weighted/day | `GLOBAL_DAILY_LIMIT`, protects the owner limit |
 | Owner override | per member | `!bridge limit @user N` beats the tier until `reset`; saved with `LIMITS_FILE` |
-| Waiting queue | max 3 per user, 50 total | Extra questions refused and not counted |
-| Attachments | max 5, 10 MB each | Images, text, PDF and JSON only |
+| Waiting queue | max 3 per member, 10 owner, 50 total waiting | Extra questions refused before a thread opens, and not counted |
+| Attachments | max 5, 10 MB each | PNG/JPG/GIF/WebP, TXT/LOG/MD/CSV, PDF, JSON; extension must match type |
 
 Only questions passing filter and limit check are counted. Blocked or over-limit messages use no allowance.
 
@@ -160,7 +162,7 @@ flowchart TD
         MEMBER["1. Member asks a question"]
         OWNER["Owner - no limits"]
         CHANNEL["Allowed channel only<br/>fail-closed: unlisted channels ignored"]
-        THREAD["Member thread<br/>one thread per question"]
+        THREAD["Member thread<br/>one thread per conversation<br/>follow-ups stay in it"]
         MEMBER --> CHANNEL
     end
 
@@ -207,7 +209,7 @@ flowchart TD
 
 **Legend - how to read this diagram**
 
-- **Purple boxes** are people and places inside Discord. Members ask in one allowed channel, and every question gets its own thread so answers never mix up. Channel access is fail-closed: only listed channels work, and the bot will not start without an owner ID and channel list.
+- **Purple boxes** are people and places inside Discord. Members ask in one allowed channel, and each main-channel question opens its own thread and follow-ups stay in that thread, so answers never mix up and no new thread opens per message. Channel access is fail-closed: only listed channels work, and the bot will not start without an owner ID and channel list.
 - **Dark boxes** are the bridge itself, the gatekeeper. It checks spam first, then the member limit: 1 minute cooldown and a daily cap by role (new member 5, regular 20, mod 100). Long questions or file questions count as 2-3, so heavy use cannot slip through as one cheap question.
 - **Yellow diamonds** are decisions. Spam or over-limit questions stop here with a polite please-wait or refusal reply, and never reach Muse, so nobody can burn the owner's limit.
 - **Blue boxes** are Muse. Allowed questions wait in a one-by-one queue (maximum 50 waiting), pass through the adapter with any attached files, Muse prepares the answer, and the reply is posted back in the member's thread.
@@ -216,7 +218,7 @@ flowchart TD
 
 In plain words: a member asks, the bridge makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer.
 
-**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **50/50 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
+**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **57/57 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
 
 | Module | Job |
 | --- | --- |
@@ -262,7 +264,8 @@ muse-discord-bridge/
 │   ├── test_deep_audit.py
 │   ├── test_security_audit.py
 │   ├── test_final_audit.py
-│   └── test_phase3.py
+│   ├── test_phase3.py
+│   └── test_reaudit.py
 └── .planning/
     ├── PLAN.md
     ├── PROJECT.md
@@ -300,8 +303,8 @@ muse-discord-bridge/
 | Question | Answer |
 | --- | --- |
 | Do I need to tag the bot? | No. Just write your question in the allowed channel. The bot opens a thread and answers there. |
-| Why does it say "Please wait"? | You asked too soon, or today's limit is over. The bot's DM tells you which one and how long to wait. |
-| Why does a file question count more? | A normal question counts 1. A question with a file, or a long question, counts 2. A very long question or 3+ files counts 3. |
+| Why does it say "Please wait"? | You asked too soon, or today's limit is over. The bot's DM tells you which one and how long to wait. No DM? Allow DMs from server members; notices are sent at most once a minute. |
+| Why does a file question count more? | A normal question counts 1. A question with 1-2 files, or a long question, counts 2. A very long question, 3+ files, or a long question with a file counts 3. |
 | How do I stop it fast? | Owner only: type `!bridge kill` to stop. Type `!bridge revive` to start it again. |
 | Who used it the most today? | Owner only: type `!bridge report`. The report comes to your DM. |
 | How was this week? | Owner only: type `!bridge weekly`. You get a simple chart of the last 7 days in your DM. |
@@ -310,6 +313,7 @@ muse-discord-bridge/
 | Why does the bot see empty messages? | Turn on MESSAGE CONTENT INTENT in the Discord Developer Portal, then restart the bot. |
 | How do I change the limits for everyone? | Change `COOLDOWN_SECONDS` for the wait time, and `DAILY_LIMIT_NEW` / `REGULAR` / `MOD` for daily limits, then restart. |
 | Can everyone read my question? | Yes, threads are public by default. Set `PRIVATE_THREADS=1` if you want private threads. |
+| Will every reply open a new thread? | No. Ask in the main channel and one thread opens. Follow-ups inside that thread are answered in the same thread. A new main-channel question starts a new thread. Only the member who started a thread can ask in it. |
 
 ## Roadmap and changelog
 
