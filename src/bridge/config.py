@@ -1,4 +1,5 @@
 """Configuration from environment only. No secrets in code."""
+import logging
 import os
 from dataclasses import dataclass, field
 
@@ -17,6 +18,7 @@ class Config:
     new_role_ids: set = field(default_factory=set)
     global_daily_limit: int = 500  # whole-server cap, 0 disables
     limits_file: str = ""  # optional JSON file so limits survive a restart
+    private_threads: bool = False  # audit #5: private instead of public threads
 
     @classmethod
     def from_env(cls):
@@ -37,7 +39,7 @@ class Config:
                              "daily limits in environment must be numbers.")
         if owner_id < 0 or any(x <= 0 for x in allowed | mod_roles | new_roles):
             raise SystemExit("OWNER_ID, channel IDs and role IDs must be positive numbers.")
-        return cls(
+        config = cls(
             token=os.environ.get("DISCORD_BOT_TOKEN", "").strip(),
             owner_id=owner_id,
             allowed_channels=allowed,
@@ -48,4 +50,16 @@ class Config:
             new_role_ids=new_roles,
             global_daily_limit=min(max(0, global_limit), 1000000),
             limits_file=os.environ.get("LIMITS_FILE", "").strip(),
+            private_threads=os.environ.get("PRIVATE_THREADS", "").strip().lower()
+                in ("1", "true", "yes"),
         )
+        # Audit #20: a typo'd 0 must not silently remove a protection.
+        if config.global_daily_limit == 0:
+            logging.warning("GLOBAL_DAILY_LIMIT=0: whole-server cap is OFF")
+        if config.cooldown_seconds == 0:
+            logging.warning("COOLDOWN_SECONDS=0: per-user cooldown is OFF")
+        for tier, limit in config.daily_limits.items():
+            if limit == 0:
+                logging.warning("daily limit for tier %s is 0: tier fully blocked", tier)
+        return config
+

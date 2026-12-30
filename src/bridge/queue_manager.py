@@ -1,5 +1,6 @@
 """One-by-one question queue."""
 import asyncio
+import logging
 from collections import defaultdict
 
 class QuestionQueue:
@@ -7,6 +8,13 @@ class QuestionQueue:
         self.queue = asyncio.Queue(maxsize=max(1, maxsize))  # 0 would mean unlimited
         self.enabled = True
         self.per_key = defaultdict(int)
+
+    def can_accept(self, key=None, max_per_key=0) -> bool:
+        """Space check before creating a thread (audit #2)."""
+        if not self.enabled or self.queue.full():
+            return False
+        return not (key is not None and max_per_key
+                    and self.per_key.get(key, 0) >= max_per_key)
 
     async def submit(self, job, key=None, max_per_key=0) -> bool:
         """Queue a job without blocking. False means full, stopped, or
@@ -38,7 +46,7 @@ class QuestionQueue:
                 elif on_drop:
                     await on_drop(job)  # killed while waiting: refund, do not vanish
             except Exception:
-                pass  # one bad job must not kill the worker
+                logging.exception("queue job failed")  # audit #15, no text logged
             finally:
                 self._done_key(key)
                 self.queue.task_done()

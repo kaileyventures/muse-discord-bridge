@@ -1,7 +1,9 @@
 """Cooldown, daily limits, role tiers, question weighting."""
 import json
+import logging
 import math
 import os
+import tempfile
 import time
 from collections import defaultdict
 
@@ -28,6 +30,10 @@ def tier_of(member, config=None) -> str:
         return "mod"
     if (ids & new_ids) if new_ids else (names & {"new", "new member"}):
         return "new"
+    # Audit #6: with NEW_ROLE_IDS set, a member with no real role yet
+    # (fresh alt account, only @everyone) is new, not regular.
+    if new_ids and not [r for r in roles if getattr(r, "name", "") != "@everyone"]:
+        return "new"
     return "regular"
 
 class LimitTracker:
@@ -51,22 +57,40 @@ class LimitTracker:
                 data = json.load(handle)
             if data.get("day") != self.day:
                 return  # yesterday's usage does not carry over
-            self.daily = defaultdict(int, {int(k): int(v) for k, v in data["daily"].items() if int(v) > 0})
-            self.last_ask = {int(k): float(v) for k, v in data["last_ask"].items()}
+            self.daily = defaultdict(int, {int(k): min(int(v), 100000)
+                                           for k, v in data["daily"].items() if int(v) > 0})
+            self.last_ask = {int(k): float(v) for k, v in data["last_ask"].items()
+                             if math.isfinite(float(v))}
+        except FileNotFoundError:
+            pass  # first run
         except Exception:
-            pass  # missing or corrupt file: start fresh, never crash the bot
+            # Audit #14: never silently reset limits on a corrupt file.
+            logging.warning("limits file %s unreadable, starting fresh", self.path)
 
     def _save(self):
         if not self.path:
             return
+        self.daily = defaultdict(int, {u: c for u, c in self.daily.items() if c > 0})
+        now = time.time()
+        self.last_ask = {u: ts for u, ts in self.last_ask.items()
+                         if now - ts < max(self.cooldown, 86400)}
         try:
-            tmp = f"{self.path}.{os.getpid()}.tmp"
-            with open(tmp, "w") as handle:
-                json.dump({"day": self.day, "daily": dict(self.daily),
-                           "last_ask": self.last_ask}, handle)
-            os.replace(tmp, self.path)
+            folder = os.path.dirname(os.path.abspath(self.path))
+            fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+            try:
+                os.fchmod(fd, 0o600)  # user IDs inside: owner-only
+                with os.fdopen(fd, "w") as handle:
+                    json.dump({"day": self.day, "daily": dict(self.daily),
+                               "last_ask": self.last_ask}, handle)
+                os.replace(tmp, self.path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
         except OSError:
-            pass
+            logging.warning("could not save limits file %s", self.path)
 
     def _roll_day(self) -> bool:
         today = time.strftime("%Y-%m-%d", time.gmtime())
@@ -91,7 +115,7 @@ class LimitTracker:
         if self.global_limit and sum(self.daily.values()) + weight > self.global_limit:
             return False, "daily limit for the whole server reached"
         limit = self.daily_limits.get(tier, self.daily_limits.get("regular", 20))
-        if self.daily[user_id] + weight > limit:
+        if self.daily.get(user_id, 0) + weight > limit:
             return False, f"daily limit {limit} reached"
         return True, "ok"
 
@@ -113,6 +137,10 @@ class LimitTracker:
             return
         if self._roll_day():
             return  # recorded yesterday, already reset: nothing to give back
-        self.daily[user_id] = max(0, self.daily[user_id] - max(1, weight))
-        self.last_ask.pop(user_id, None)
+        left = self.daily.get(user_id, 0) - max(1, weight)
+        if left > 0:
+            self.daily[user_id] = left
+        else:
+            self.daily.pop(user_id, None)
+        # Cooldown stays (audit #2): a refund must not enable repeat spam.
         self._save()
