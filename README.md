@@ -286,4 +286,4 @@ No license file included yet. Until one is added, all rights reserved by the own
 
 ---
 
-Developed by [Yallah Habibi](https://yallahhabibi.is-a.dev/)
+<p align="center">Developed by <a href="https://yallahhabibi.is-a.dev/">Yallah Habibi</a></p>
