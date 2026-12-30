@@ -137,7 +137,7 @@ flowchart TD
     subgraph DISCORD["Discord server"]
         MEMBER["1. Member asks a question"]
         OWNER["Owner - no limits"]
-        CHANNEL["Allowed channel only<br/>other channels are ignored"]
+        CHANNEL["Allowed channel only<br/>fail-closed: unlisted channels ignored"]
         THREAD["Member thread<br/>one thread per question"]
         MEMBER --> CHANNEL
     end
@@ -146,7 +146,7 @@ flowchart TD
         FILTER{"2. Spam and blocked<br/>words check"}
         LIMITS{"3. Cooldown and daily limit<br/>1 minute cooldown<br/>new 5/day, regular 20/day, mod 100/day"}
         WEIGHT["Question weight<br/>short 1, long or file 2-3"]
-        QUEUE["4. Queue<br/>one question at a time<br/>fair for everyone"]
+        QUEUE["4. Queue, max 50<br/>one question at a time<br/>fair for everyone"]
         REPORT["Daily usage report<br/>who asked, how many"]
         KILL["Kill switch<br/>stop or revive the bridge"]
         REFUSE["Polite reply<br/>please wait, or refused"]
@@ -185,22 +185,24 @@ flowchart TD
 
 **Legend - how to read this diagram**
 
-- **Purple boxes** are people and places inside Discord. Members ask in one allowed channel, and every question gets its own thread so answers never mix up.
+- **Purple boxes** are people and places inside Discord. Members ask in one allowed channel, and every question gets its own thread so answers never mix up. Channel access is fail-closed: only listed channels work, and the bot will not start without an owner ID and channel list.
 - **Dark boxes** are the bridge itself, the gatekeeper. It checks spam first, then the member limit: 1 minute cooldown and a daily cap by role (new member 5, regular 20, mod 100). Long questions or file questions count as 2-3, so heavy use cannot slip through as one cheap question.
 - **Yellow diamonds** are decisions. Spam or over-limit questions stop here with a polite please-wait or refusal reply, and never reach Muse, so nobody can burn the owner's limit.
-- **Blue boxes** are Muse. Allowed questions wait in a one-by-one queue, pass through the adapter with any attached files, Muse prepares the answer, and the reply is posted back in the member's thread.
+- **Blue boxes** are Muse. Allowed questions wait in a one-by-one queue (maximum 50 waiting), pass through the adapter with any attached files, Muse prepares the answer, and the reply is posted back in the member's thread.
 - **Owner commands** are separate: the owner has no cooldown or daily limit, can pull the daily usage report (who asked, how many questions), and can stop or revive the whole bridge with the kill switch. Members cannot use these commands.
 - **Dotted lines** are side flows: reports go to the owner, refusals go back to the member, and the kill switch pauses the queue.
 
 In plain words: a member asks, the bridge makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer.
 
+**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **9/9 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
+
 | Module | Job |
 | --- | --- |
 | `src/bridge/bot.py` | Discord client, threads, commands, wiring |
-| `src/bridge/config.py` | Environment configuration |
+| `src/bridge/config.py` | Environment configuration, fail-closed channel list |
 | `src/bridge/limits.py` | Cooldown, daily limits, tiers, weighting |
 | `src/bridge/filter.py` | Blocked words and spam checks |
-| `src/bridge/queue_manager.py` | One-by-one queue, kill switch state |
+| `src/bridge/queue_manager.py` | One-by-one queue (max 50), kill switch state |
 | `src/bridge/report.py` | Daily usage report text |
 | `src/bridge/adapter.py` | Muse adapter interface and stub |
 
@@ -231,13 +233,18 @@ muse-discord-bridge/
 │       ├── queue_manager.py
 │       └── report.py
 ├── tests/
-│   └── test_limits.py
+│   ├── test_limits.py
+│   └── test_queue_filter_report.py
 └── .planning/
     ├── PLAN.md
     ├── PROJECT.md
     ├── REQUIREMENTS.md
     ├── ROADMAP.md
     ├── STATE.md
+    ├── SECURITY.md
+    ├── phases/
+    │   └── 02-live-setup/
+    │       └── PLAN.md
     └── codebase/
         ├── ARCHITECTURE.md
         ├── CONCERNS.md
@@ -251,7 +258,7 @@ muse-discord-bridge/
 
 - Token only in `DISCORD_BOT_TOKEN` env var. Never commit, paste in chat, or screenshot it.
 - Keep **Public Bot** off so strangers cannot add your bot and spend your allowance.
-- Set `ALLOWED_CHANNELS`; empty means bot answers in every visible channel.
+- Set `ALLOWED_CHANNELS`; access is fail-closed, so empty or unlisted channels are ignored and the bot will not start without `OWNER_ID` and a channel list. See [SECURITY.md](.planning/SECURITY.md).
 - Owner commands only work for `OWNER_ID`.
 - Adapter is the only path to Muse. Big actions wait for owner approval in Muse; Discord can never approve them.
 - Replies trimmed to 1900 chars for Discord limits.
