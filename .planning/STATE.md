@@ -6,7 +6,7 @@ Next: Phase 2 Live Setup, plan ready in .planning/phases/02-live-setup/PLAN.md, 
 
 ## Verified
 - Syntax compile: main + 7 modules + tests passed
-- Unit tests: 16/16 passed (limits, queue, filter, report, weight edges)
+- Unit tests: 26/26 passed (limits, queue, filter, report, weight edges)
 - Security audit done, see .planning/SECURITY.md
 
 ## Decisions Log
