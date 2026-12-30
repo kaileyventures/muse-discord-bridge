@@ -134,21 +134,65 @@ How a question travels, step by step:
 
 ```mermaid
 flowchart TD
-    A["1. A member asks a question in Discord"]
-    B["2. The bridge checks it<br/>Is it spam? Is the member within their limit?<br/>1 minute cooldown, daily question limit"]
-    C{"3. Is the question allowed?"}
-    D["No - the bridge replies politely<br/>Please wait, or the question is refused"]
-    E["4. Yes - a thread opens for this question<br/>and it joins the queue, one by one"]
-    F["5. Muse reads the question<br/>and prepares the answer"]
-    G["6. The answer is posted<br/>in the member's thread"]
-    A --> B --> C
-    C -->|No| D
-    C -->|Yes| E --> F --> G
+    subgraph DISCORD["Discord server"]
+        MEMBER["1. Member asks a question"]
+        OWNER["Owner - no limits"]
+        CHANNEL["Allowed channel only<br/>other channels are ignored"]
+        THREAD["Member thread<br/>one thread per question"]
+        MEMBER --> CHANNEL
+    end
+
+    subgraph BRIDGE["Bridge - the gatekeeper"]
+        FILTER{"2. Spam and blocked<br/>words check"}
+        LIMITS{"3. Cooldown and daily limit<br/>1 minute cooldown<br/>new 5/day, regular 20/day, mod 100/day"}
+        WEIGHT["Question weight<br/>short 1, long or file 2-3"]
+        QUEUE["4. Queue<br/>one question at a time<br/>fair for everyone"]
+        REPORT["Daily usage report<br/>who asked, how many"]
+        KILL["Kill switch<br/>stop or revive the bridge"]
+        REFUSE["Polite reply<br/>please wait, or refused"]
+        FILTER -->|Clean| WEIGHT --> LIMITS
+        FILTER -->|Spam| REFUSE
+        LIMITS -->|Over limit| REFUSE
+        LIMITS -->|Allowed| QUEUE
+    end
+
+    subgraph MUSE["Muse agent"]
+        ADAPTER["5. Adapter<br/>passes question and files"]
+        AGENT["Muse prepares the answer<br/>with memory and tools"]
+        REPLY["6. Answer ready<br/>long answers sent whole"]
+        ADAPTER --> AGENT --> REPLY
+    end
+
+    CHANNEL --> FILTER
+    QUEUE --> THREAD
+    THREAD --> ADAPTER
+    REPLY --> THREAD
+    OWNER -->|report command| REPORT
+    OWNER -->|kill / revive command| KILL
+    KILL -.->|pauses| QUEUE
+    REPORT -.->|sent to owner| OWNER
+    REFUSE -.->|shown in channel| MEMBER
+
+    classDef discord fill:#5865F2,color:#fff,stroke:#4752C4
+    classDef bridge fill:#161B22,color:#E6EDF3,stroke:#5865F2
+    classDef muse fill:#0064E0,color:#fff,stroke:#0040DC
+    classDef decision fill:#1F2937,color:#F0F6FC,stroke:#F59E0B
+    class MEMBER,OWNER,CHANNEL,THREAD discord
+    class WEIGHT,QUEUE,REPORT,KILL,REFUSE bridge
+    class ADAPTER,AGENT,REPLY muse
+    class FILTER,LIMITS decision
 ```
 
-In plain words: a member asks, the bridge first makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer, so nobody can use up the owner's limit.
+**Legend - how to read this diagram**
 
-The owner has separate simple commands to see the daily report, stop the bridge, or start it again. Members cannot use those commands.
+- **Purple boxes** are people and places inside Discord. Members ask in one allowed channel, and every question gets its own thread so answers never mix up.
+- **Dark boxes** are the bridge itself, the gatekeeper. It checks spam first, then the member limit: 1 minute cooldown and a daily cap by role (new member 5, regular 20, mod 100). Long questions or file questions count as 2-3, so heavy use cannot slip through as one cheap question.
+- **Yellow diamonds** are decisions. Spam or over-limit questions stop here with a polite please-wait or refusal reply, and never reach Muse, so nobody can burn the owner's limit.
+- **Blue boxes** are Muse. Allowed questions wait in a one-by-one queue, pass through the adapter with any attached files, Muse prepares the answer, and the reply is posted back in the member's thread.
+- **Owner commands** are separate: the owner has no cooldown or daily limit, can pull the daily usage report (who asked, how many questions), and can stop or revive the whole bridge with the kill switch. Members cannot use these commands.
+- **Dotted lines** are side flows: reports go to the owner, refusals go back to the member, and the kill switch pauses the queue.
+
+In plain words: a member asks, the bridge makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer.
 
 | Module | Job |
 | --- | --- |
