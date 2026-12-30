@@ -130,21 +130,25 @@ Only questions passing filter and limit check are counted. Blocked or over-limit
 
 ## Architecture
 
+How a question travels, step by step:
+
 ```mermaid
-flowchart LR
-    A[Discord member] -->|question in allowed channel| B[Bridge bot]
-    B --> C{Spam / blocked filter}
-    C -->|blocked| D[Refusal reply]
-    C -->|clean| E{Cooldown + daily limit}
-    E -->|over limit| F[Please wait reply]
-    E -->|allowed| G[Open thread]
-    G --> H[One-by-one queue]
-    H --> I[Muse adapter]
-    I --> J[Muse agent]
-    J -->|reply| I
-    I -->|post in thread| K[Discord thread]
-    L[Owner] -->|report / kill / revive| B
+flowchart TD
+    A["1. A member asks a question in Discord"]
+    B["2. The bridge checks it<br/>Is it spam? Is the member within their limit?<br/>1 minute cooldown, daily question limit"]
+    C{"3. Is the question allowed?"}
+    D["No - the bridge replies politely<br/>Please wait, or the question is refused"]
+    E["4. Yes - a thread opens for this question<br/>and it joins the queue, one by one"]
+    F["5. Muse reads the question<br/>and prepares the answer"]
+    G["6. The answer is posted<br/>in the member's thread"]
+    A --> B --> C
+    C -->|No| D
+    C -->|Yes| E --> F --> G
 ```
+
+In plain words: a member asks, the bridge first makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer, so nobody can use up the owner's limit.
+
+The owner has separate simple commands to see the daily report, stop the bridge, or start it again. Members cannot use those commands.
 
 | Module | Job |
 | --- | --- |
