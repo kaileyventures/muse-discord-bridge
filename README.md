@@ -210,7 +210,7 @@ In plain words: a member asks, the bridge makes sure the question is fair and no
 
 ```text
 muse-discord-bridge/
-├── banner.svg                 <- README banner
+├── banner-v2.svg              <- README banner
 ├── README.md                  <- this file
 ├── SETUP.md                   <- short setup checklist
 ├── ROADMAP.md                 <- phases, planning links
