@@ -283,3 +283,7 @@ muse-discord-bridge/
 ## License
 
 No license file included yet. Until one is added, all rights reserved by the owner; ask before reusing this code.
+
+---
+
+Developed by [Yallah Habibi](https://yallahhabibi.is-a.dev/)
