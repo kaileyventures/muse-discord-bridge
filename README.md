@@ -194,7 +194,7 @@ flowchart TD
 
 In plain words: a member asks, the bridge makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer.
 
-**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **9/9 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
+**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **16/16 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
 
 | Module | Job |
 | --- | --- |
@@ -234,7 +234,8 @@ muse-discord-bridge/
 │       └── report.py
 ├── tests/
 │   ├── test_limits.py
-│   └── test_queue_filter_report.py
+│   ├── test_queue_filter_report.py
+│   └── test_audit_fixes.py
 └── .planning/
     ├── PLAN.md
     ├── PROJECT.md
