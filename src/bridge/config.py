@@ -2,6 +2,9 @@
 import os
 from dataclasses import dataclass, field
 
+def _ids(name):
+    return {int(x) for x in os.environ.get(name, "").split(",") if x.strip()}
+
 @dataclass
 class Config:
     token: str = field(default="", repr=False)
@@ -10,19 +13,39 @@ class Config:
     cooldown_seconds: int = 60
     daily_limits: dict = field(default_factory=lambda: {"new": 5, "regular": 20, "mod": 100})
     blocked_words: list = field(default_factory=list)
+    mod_role_ids: set = field(default_factory=set)
+    new_role_ids: set = field(default_factory=set)
+    global_daily_limit: int = 500  # whole-server cap, 0 disables
+    limits_file: str = ""  # optional JSON file so limits survive a restart
 
     @classmethod
     def from_env(cls):
         try:
             owner_id = int(os.environ.get("OWNER_ID", "0"))
-            allowed = {int(x) for x in os.environ.get("ALLOWED_CHANNELS", "").split(",") if x.strip()}
+            allowed = _ids("ALLOWED_CHANNELS")
+            mod_roles = _ids("MOD_ROLE_IDS")
+            new_roles = _ids("NEW_ROLE_IDS")
             cooldown = int(os.environ.get("COOLDOWN_SECONDS", "60"))
+            global_limit = int(os.environ.get("GLOBAL_DAILY_LIMIT", "500"))
+            daily = {
+                "new": int(os.environ.get("DAILY_LIMIT_NEW", "5")),
+                "regular": int(os.environ.get("DAILY_LIMIT_REGULAR", "20")),
+                "mod": int(os.environ.get("DAILY_LIMIT_MOD", "100")),
+            }
         except ValueError:
-            raise SystemExit("OWNER_ID, ALLOWED_CHANNELS and COOLDOWN_SECONDS must be numbers.")
+            raise SystemExit("OWNER_ID, ALLOWED_CHANNELS, role IDs, cooldown and "
+                             "daily limits in environment must be numbers.")
+        if owner_id < 0 or any(x <= 0 for x in allowed | mod_roles | new_roles):
+            raise SystemExit("OWNER_ID, channel IDs and role IDs must be positive numbers.")
         return cls(
             token=os.environ.get("DISCORD_BOT_TOKEN", "").strip(),
             owner_id=owner_id,
             allowed_channels=allowed,
-            cooldown_seconds=max(0, cooldown),
+            cooldown_seconds=min(max(0, cooldown), 86400),
+            daily_limits={k: min(max(0, v), 100000) for k, v in daily.items()},
             blocked_words=[w.strip().lower() for w in os.environ.get("BLOCKED_WORDS", "").split(",") if w.strip()],
+            mod_role_ids=mod_roles,
+            new_role_ids=new_roles,
+            global_daily_limit=min(max(0, global_limit), 1000000),
+            limits_file=os.environ.get("LIMITS_FILE", "").strip(),
         )

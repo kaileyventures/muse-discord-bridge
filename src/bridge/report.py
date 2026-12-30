@@ -1,9 +1,10 @@
 """Daily usage report."""
 
 def daily_report(usage: dict) -> str:
+    usage = {user: count for user, count in usage.items() if count > 0}
     if not usage:
         return "No usage today."
-    ranked = sorted(usage.items(), key=lambda x: -x[1])
+    ranked = sorted(usage.items(), key=lambda x: (-x[1], x[0]))
     lines = ["Daily usage report:"]
     for user_id, count in ranked[:20]:  # keep under Discord's 2000 char limit
         lines.append(f"- user {user_id}: {count}")
