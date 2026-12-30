@@ -138,17 +138,17 @@ def test_owner_limit_and_weekly_commands():
         channel, owner, member = Channel(), Author(1, "Owner"), Author(2)
         await bot.on_message(Message(owner, channel, "!bridge limit <@2> 3"))
         assert bot.limits.overrides == {2: 3}
-        assert "set to 3" in channel.sent[-1][0]
+        assert "set to 3" in owner.sent[-1][0]  # DM: limit is private
         await bot.on_message(Message(owner, channel, "!bridge limit <@!2> reset"))
         assert bot.limits.overrides == {}
-        assert "removed" in channel.sent[-1][0]
+        assert "removed" in owner.sent[-1][0]
         await bot.on_message(Message(owner, channel, "!bridge limit reset <@2>"))
-        assert "had no" in channel.sent[-1][0]
+        assert "had no" in owner.sent[-1][0]
         for bad in ("!bridge limit", "!bridge limit <@2>",
                     "!bridge limit <@2> -5", "!bridge limit <@2> lots",
                     "!bridge limit 2 5", "!bridge limit <@2> 5 extra"):
             await bot.on_message(Message(owner, channel, bad))
-            assert channel.sent[-1][0].startswith("Usage:"), bad
+            assert owner.sent[-1][0].startswith("Usage:"), bad
         assert bot.limits.overrides == {}  # bad commands changed nothing
         bot.limits.record(2, 2)
         await bot.on_message(Message(owner, channel, "!bridge weekly"))
