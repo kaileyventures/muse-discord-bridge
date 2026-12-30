@@ -2,12 +2,17 @@
 import asyncio
 
 class QuestionQueue:
-    def __init__(self):
-        self.queue = asyncio.Queue(maxsize=50)
+    def __init__(self, maxsize=50):
+        self.queue = asyncio.Queue(maxsize=maxsize)
         self.enabled = True
 
-    async def submit(self, job):
-        await self.queue.put(job)
+    async def submit(self, job) -> bool:
+        """Queue a job without blocking. False means the queue is full."""
+        try:
+            self.queue.put_nowait(job)
+            return True
+        except asyncio.QueueFull:
+            return False
 
     async def worker(self, handler):
         while True:
@@ -15,6 +20,8 @@ class QuestionQueue:
             try:
                 if self.enabled:
                     await handler(job)
+            except Exception:
+                pass  # one bad job must not kill the worker
             finally:
                 self.queue.task_done()
 

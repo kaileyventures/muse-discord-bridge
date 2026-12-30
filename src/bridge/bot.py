@@ -26,13 +26,18 @@ class BridgeBot(discord.Client):
         self.questions = QuestionQueue()
 
     async def setup_hook(self):
-        self.loop.create_task(self.questions.worker(self.handle_job))
+        self.worker_task = self.loop.create_task(self.questions.worker(self.handle_job))
 
     async def handle_job(self, job):
         message, thread = job
         attachments = [a.url for a in message.attachments]
-        reply = await self.adapter.ask(message.content, attachments, message.author.id, thread.id)
-        await thread.send(reply[:1900])
+        try:
+            reply = await self.adapter.ask(message.content, attachments, message.author.id, thread.id)
+        except Exception:
+            reply = "Sorry, something went wrong answering that. Please try again."
+        reply = (reply or "").strip() or "Sorry, I got an empty reply. Please try again."
+        for i in range(0, len(reply), 1900):  # Discord caps messages at 2000 chars
+            await thread.send(reply[i:i + 1900])
 
     async def on_message(self, message):
         if message.author.bot:
@@ -43,17 +48,22 @@ class BridgeBot(discord.Client):
         text = message.content.strip()
         if not text and not message.attachments:
             return
-        if text == "!bridge kill" and message.author.id == self.config.owner_id:
+        command = text.lower()
+        if command.startswith("!bridge") and message.author.id != self.config.owner_id:
+            return
+        if command == "!bridge kill":
             self.questions.kill()
             await message.channel.send("Bridge stopped. Owner can revive with !bridge revive")
             return
-        if text == "!bridge revive" and message.author.id == self.config.owner_id:
+        if command == "!bridge revive":
             self.questions.revive()
             await message.channel.send("Bridge running again.")
             return
-        if text == "!bridge report" and message.author.id == self.config.owner_id:
+        if command == "!bridge report":
             await message.channel.send(daily_report(self.limits.usage()))
             return
+        if command.startswith("!bridge"):
+            return  # unknown owner command, not a question
         if not self.questions.enabled:
             await message.channel.send("Bridge is stopped right now.")
             return
@@ -66,11 +76,18 @@ class BridgeBot(discord.Client):
             await message.channel.send(f"Please wait: {reason}")
             return
         self.limits.record(message.author.id, weight)
-        if isinstance(message.channel, discord.Thread):
-            thread = message.channel
-        else:
-            thread = await message.create_thread(name=f"Question by {message.author.display_name}"[:90])
-        await self.questions.submit((message, thread))
+        try:
+            if isinstance(message.channel, discord.Thread):
+                thread = message.channel
+            else:
+                thread = await message.create_thread(name=f"Question by {message.author.display_name}"[:90])
+        except discord.HTTPException:
+            self.limits.refund(message.author.id, weight)
+            await message.channel.send("Could not open a thread for that. Please try again.")
+            return
+        if not await self.questions.submit((message, thread)):
+            self.limits.refund(message.author.id, weight)
+            await thread.send("Queue is full right now. Please try again in a bit.")
 
 def run():
     config = Config.from_env()
