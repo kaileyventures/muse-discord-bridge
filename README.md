@@ -2,10 +2,6 @@
   <img src="./banner-v2.svg" alt="discord-muse-bridge banner" width="100%" />
 </p>
 
-<p align="center">
-  <img src="assets/muse-icon.svg" alt="Muse icon" width="56" height="56">
-</p>
-
 # muse-discord-bridge
 
 Chat with your Muse personal agent from Discord, with limits that keep server use fair. Server members can ask questions and get answers in their own thread, while a cooldown and daily limits stop anyone from burning the owner's Muse allowance.
