@@ -16,11 +16,11 @@ def test_filter_boundaries_and_evasion():
     assert looks_like_spam(" ".join(f"<@{i}>" for i in range(6)))
 
 def test_attachment_checks():
-    ok = [{"size": 100, "content_type": "image/png"}]
+    ok = [{"size": 100, "content_type": "image/png", "filename": "x.png"}]
     assert attachments_ok(ok)[0]
     assert not attachments_ok(ok * 6)[0]  # too many
-    assert not attachments_ok([{"size": 11 * 1024 * 1024, "content_type": "image/png"}])[0]
-    assert not attachments_ok([{"size": 10, "content_type": "application/x-msdownload"}])[0]
+    assert not attachments_ok([{"size": 11 * 1024 * 1024, "content_type": "image/png", "filename": "x.png"}])[0]
+    assert not attachments_ok([{"size": 10, "content_type": "application/x-msdownload", "filename": "x.exe"}])[0]
 
 def test_role_id_beats_role_name_spoof():
     class Role:
