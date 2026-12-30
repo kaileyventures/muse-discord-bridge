@@ -15,6 +15,12 @@
 - Banner, README, setup guide
 
 ## Fixed
+- Security audit (24 findings) fixed: member questions carry an is_owner flag and the adapter contract requires a tool-less, memory-less session for members; queue space is checked before any thread is created and refunds keep the cooldown, so empty-thread spam is closed; only the member who started a thread can ask in it, thread owners persist with the limits file, unknown threads are refused
+- Queued jobs snapshot the checked text and attachments, so editing a message cannot bypass the filter or weight; kill switch drops a running reply and refunds it; adapter errors, timeouts and empty replies refund the limit; adapter timeout lowered to 60s
+- Attachments with missing type, size or filename are refused and the extension must match the type; blocked words catch leet and homoglyph evasion, Discord invite links and blocked filenames are refused; replies suppress link embeds; thread names are stripped of bidi and markdown spoofing
+- Optional private threads (PRIVATE_THREADS), role-less members get the new tier when NEW_ROLE_IDS is set, owner queue cap 10, notices go by DM instead of the public channel, members intent enabled when role tiers are configured
+- Limits check no longer creates entries, zero entries are pruned, limits file is written atomically with owner-only permissions and a corrupt file logs a warning instead of silently resetting; logging added for blocked, killed, dropped and failed events (IDs only, never message text); config warns at startup when a limit or cooldown is set to 0
+- Invite permissions trimmed to the five the code needs, discord.py pinned to the tested 2.7.1, bot runtime paths covered by fake-Discord tests (37 total, all passing)
 - Deep audit fixes: mod tier by role ID so a self-made 'mod' role cannot buy mod limits, blocked words match whole words (no 'class' false positive) yet catch separator evasion, link spam counts real links, @everyone and mention spam refused
 - Kill switch now refunds and notifies every waiting question instead of dropping it silently, stopped or full queue refuses without eating the limit, max 3 waiting questions per user
 - Attachments capped at 5 files, 10 MB each, images/text/PDF/JSON only; replies cannot ping @everyone or roles, are capped in length, and a hung adapter times out instead of blocking the queue

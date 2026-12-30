@@ -60,14 +60,14 @@ If you ask again too soon, the bot tells you how many cooldown seconds are left.
 2. Open **Bot** in the left sidebar, choose **Reset Token**, copy the token. Keep it private: environment variable only, never code, chat, or screenshot.
 3. Turn **Public Bot** off, so only you can add it to a server.
 4. Leave **Require OAuth2 Code Grant** off.
-5. Under **Privileged Gateway Intents**, turn **MESSAGE CONTENT INTENT** on. Without it the bot sees empty messages. Presence and Server Members intents are not needed.
+5. Under **Privileged Gateway Intents**, turn **MESSAGE CONTENT INTENT** on. Without it the bot sees empty messages. Presence intent is not needed. Turn **SERVER MEMBERS INTENT** on too if you set `MOD_ROLE_IDS` or `NEW_ROLE_IDS` (role tiers need it).
 6. Optionally set avatar/description. `assets/muse-icon.svg` works well as avatar.
 
 ### 2. Invite the bot
 
 1. Developer Portal, **OAuth2**, then **URL Generator**.
 2. Tick the `bot` scope only.
-3. Tick permissions: View Channel, Send Messages, Embed Links, Attach Files, Read Message History, Add Reactions, Create Public Threads, Send Messages in Threads, Manage Threads.
+3. Tick only these permissions: View Channel, Send Messages, Read Message History, Create Public Threads, Send Messages in Threads. Add Create Private Threads only if you set `PRIVATE_THREADS=1`. Nothing else is needed.
 4. Copy the generated URL, open it, pick your server, authorize.
 
 ### 3. Get your IDs
@@ -95,11 +95,11 @@ pip install -r requirements.txt
 python3 main.py
 ```
 
-Only dependency is `discord.py>=2.3`. Missing token exits with a clear message.
+Only dependency is `discord.py==2.7.1` (pinned, tested version). Missing token exits with a clear message.
 
 ### 6. Wire the Muse adapter
 
-Out of the box the bridge answers with a stub reply, so you can test Discord, limits, and queue first. For real answers, subclass `MuseAdapter` in `src/bridge/adapter.py` and implement `ask(text, attachments, user_id, thread_id)` returning reply text. Discord side never talks to Muse directly. See [SETUP.md](SETUP.md).
+Out of the box the bridge answers with a stub reply, so you can test Discord, limits, and queue first. For real answers, subclass `MuseAdapter` in `src/bridge/adapter.py` and implement `ask(text, attachments, user_id, thread_id, is_owner)` returning reply text. Member questions (`is_owner=False`) are untrusted prompt-injection input: run them in a separate tool-less, memory-less session with no access to the owner's files, memory or actions. Never auto-approve actions from Discord. Discord side never talks to Muse directly. See [SETUP.md](SETUP.md).
 
 ## Configuration
 
@@ -114,7 +114,8 @@ Out of the box the bridge answers with a stub reply, so you can test Discord, li
 | `NEW_ROLE_IDS` | No | empty | New member role IDs |
 | `DAILY_LIMIT_NEW` / `REGULAR` / `MOD` | No | 5 / 20 / 100 | Weighted daily limit per tier |
 | `GLOBAL_DAILY_LIMIT` | No | 500 | Whole-server weighted cap per day, 0 disables |
-| `LIMITS_FILE` | No | empty | Optional JSON file so daily limits survive a restart |
+| `LIMITS_FILE` | No | empty | Optional JSON file so daily limits and thread owners survive a restart |
+| `PRIVATE_THREADS` | No | off | `1` for private threads; default public threads are readable by the whole server |
 
 Role tiers match the configured role IDs when set, otherwise Discord role name, case-insensitive:
 
@@ -208,7 +209,7 @@ flowchart TD
 
 In plain words: a member asks, the bridge makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer.
 
-**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **26/26 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
+**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **37/37 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
 
 | Module | Job |
 | --- | --- |
@@ -231,7 +232,7 @@ muse-discord-bridge/
 ├── CHANGELOG.md               <- Added / Fixed / Improved
 ├── LICENSE                    <- MIT licence
 ├── main.py                    <- entry point
-├── requirements.txt           <- discord.py>=2.3,<3.0
+├── requirements.txt           <- discord.py==2.7.1 (pinned)
 ├── .env.example               <- env template
 ├── .gitignore
 ├── assets/
@@ -251,7 +252,8 @@ muse-discord-bridge/
 │   ├── test_limits.py
 │   ├── test_queue_filter_report.py
 │   ├── test_audit_fixes.py
-│   └── test_deep_audit.py
+│   ├── test_deep_audit.py
+│   └── test_security_audit.py
 └── .planning/
     ├── PLAN.md
     ├── PROJECT.md
@@ -277,7 +279,10 @@ muse-discord-bridge/
 - Keep **Public Bot** off so strangers cannot add your bot and spend your allowance.
 - Set `ALLOWED_CHANNELS`; access is fail-closed, so empty or unlisted channels are ignored and the bot will not start without `OWNER_ID` and a channel list. See [SECURITY.md](.planning/SECURITY.md).
 - Owner commands only work for `OWNER_ID`.
-- Adapter is the only path to Muse. Big actions wait for owner approval in Muse; Discord can never approve them.
+- Adapter is the only path to Muse. Member questions carry `is_owner=False` and must run tool-less and memory-less; big actions wait for owner approval in Muse, Discord can never approve them.
+- Threads are public by default, so the whole server can read questions and answers. Set `PRIVATE_THREADS=1` for private threads. Only the member who started a thread can ask follow-ups in it; after a restart without `LIMITS_FILE`, old threads are refused and members start a new one.
+- Notices (cooldown, limit, filter) go by DM, so members should allow DMs from server members to see them.
+- Replies cannot ping anyone and link embeds are suppressed.
 - Long replies are sent in parts under Discord's limit, capped in total length, and cannot ping @everyone or roles.
 - Mod and new tiers can be locked to role IDs (`MOD_ROLE_IDS`, `NEW_ROLE_IDS`), a whole-server daily cap protects the owner limit, and attachments are capped by count, size and type.
 
