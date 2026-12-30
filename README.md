@@ -17,15 +17,15 @@ The owner keeps full control: no cooldown, no daily limit, only the owner can st
 | Feature | What it does |
 | --- | --- |
 | Thread per conversation | Every question gets its own Discord thread, follow-ups stay in one place |
-| Attachments both ways | Files and photos sent with a question are passed to Muse as attachment URLs |
-| 1 minute cooldown per user | 60 seconds between questions, bot replies with seconds left |
+| Attachments in | Files and photos sent with a question are passed to Muse as attachment URLs; replies are text |
+| 1 minute cooldown per user | 60 seconds between questions, bot DMs the seconds left |
 | Daily limits by role | New member 5, regular 20, mod 100, reset on a new day |
 | Owner exempt | No cooldown, no daily limit |
-| Question weighting | Short counts 1, long (over 800 chars) counts 2, very long (over 2000 chars) or file counts 3, capped at 3 |
+| Question weighting | Short counts 1, long (over 800 chars) or 1 file counts 2, very long (over 2000 chars) or 3+ files counts 3, capped at 3 |
 | One-by-one queue | Questions answered in order, no pile-up |
 | Spam and blocked-words filter | Blocked words, 3+ links, repeated-character spam refused before Muse |
 | Daily usage report | Owner sees weighted usage per user |
-| Kill switch | Owner stops and revives the bridge instantly |
+| Kill switch | Owner stops and revives the bridge; queued questions are refunded and a running reply is dropped |
 | Allowlisted channels only | Bot ignores every other channel |
 | Token from environment only | Never in code |
 | Whole-server cap | 500 weighted questions per day across the server, protects the owner limit |
@@ -136,7 +136,8 @@ Role tiers match the configured role IDs when set, otherwise Discord role name, 
 | Daily, mod | 100 weighted | Resets new day |
 | Short question | counts 1 | Up to 800 chars, no file |
 | Long question | counts 2 | Over 800 chars |
-| Very long / file | counts 3 | Over 2000 chars, or 3+ files, capped 3 |
+| Very long / 3+ files | counts 3 | Over 2000 chars, or 3+ files, capped 3 |
+| 1 file | counts 2 | Short question with 1-2 files |
 | Whole server | 500 weighted/day | `GLOBAL_DAILY_LIMIT`, protects the owner limit |
 | Waiting queue | max 3 per user, 50 total | Extra questions refused and not counted |
 | Attachments | max 5, 10 MB each | Images, text, PDF and JSON only |
@@ -173,8 +174,8 @@ flowchart TD
 
     subgraph MUSE["Muse agent"]
         ADAPTER["5. Adapter<br/>passes question and files"]
-        AGENT["Muse prepares the answer<br/>with memory and tools"]
-        REPLY["6. Answer ready<br/>long answers sent whole"]
+        AGENT["Muse prepares the answer<br/>members: tool-less, memory-less"]
+        REPLY["6. Answer ready<br/>long answers sent in parts"]
         ADAPTER --> AGENT --> REPLY
     end
 
@@ -186,7 +187,7 @@ flowchart TD
     OWNER -->|kill / revive command| KILL
     KILL -.->|pauses| QUEUE
     REPORT -.->|sent to owner| OWNER
-    REFUSE -.->|shown in channel| MEMBER
+    REFUSE -.->|DM to member| MEMBER
 
     classDef discord fill:#5865F2,color:#fff,stroke:#4752C4
     classDef bridge fill:#161B22,color:#E6EDF3,stroke:#5865F2
@@ -209,7 +210,7 @@ flowchart TD
 
 In plain words: a member asks, the bridge makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer.
 
-**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **37/37 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
+**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **44/44 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
 
 | Module | Job |
 | --- | --- |
@@ -253,7 +254,8 @@ muse-discord-bridge/
 │   ├── test_queue_filter_report.py
 │   ├── test_audit_fixes.py
 │   ├── test_deep_audit.py
-│   └── test_security_audit.py
+│   ├── test_security_audit.py
+│   └── test_final_audit.py
 └── .planning/
     ├── PLAN.md
     ├── PROJECT.md
@@ -280,7 +282,7 @@ muse-discord-bridge/
 - Set `ALLOWED_CHANNELS`; access is fail-closed, so empty or unlisted channels are ignored and the bot will not start without `OWNER_ID` and a channel list. See [SECURITY.md](.planning/SECURITY.md).
 - Owner commands only work for `OWNER_ID`.
 - Adapter is the only path to Muse. Member questions carry `is_owner=False` and must run tool-less and memory-less; big actions wait for owner approval in Muse, Discord can never approve them.
-- Threads are public by default, so the whole server can read questions and answers. Set `PRIVATE_THREADS=1` for private threads. Only the member who started a thread can ask follow-ups in it; after a restart without `LIMITS_FILE`, old threads are refused and members start a new one.
+- Threads are public by default, so the whole server can read questions and answers. Set `PRIVATE_THREADS=1` for private threads (the asker can invite others into their own private thread). Only the member who started a thread can ask follow-ups in it; after a restart without `LIMITS_FILE`, old threads are refused and members start a new one.
 - Notices (cooldown, limit, filter) go by DM, so members should allow DMs from server members to see them.
 - Replies cannot ping anyone and link embeds are suppressed.
 - Long replies are sent in parts under Discord's limit, capped in total length, and cannot ping @everyone or roles.
@@ -292,7 +294,7 @@ muse-discord-bridge/
 
 **Why "Please wait"?** Cooldown still running or daily tier limit reached. Reply says which.
 
-**Why does a file question cost more?** Attachment and very long questions count 3, they cost more allowance.
+**Why does a file question cost more?** A file question counts 2, and 3+ files or a very long question counts 3.
 
 **Stop in a hurry?** Owner posts `!bridge kill`, revive with `!bridge revive`.
 
@@ -302,7 +304,7 @@ muse-discord-bridge/
 
 **Bot sees empty messages?** Turn on MESSAGE CONTENT INTENT, restart.
 
-**Change limits?** Cooldown via `COOLDOWN_SECONDS`, daily tiers in `src/bridge/config.py`.
+**Change limits?** Cooldown via `COOLDOWN_SECONDS`, daily tiers via `DAILY_LIMIT_NEW` / `REGULAR` / `MOD`.
 
 ## Roadmap and changelog
 
