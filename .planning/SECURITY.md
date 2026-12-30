@@ -4,7 +4,7 @@ Date: 2026-12-30. Scope: token handling, permissions, abuse limits,
 prompt-injection boundary, thread privacy. Full 24-finding audit and
 fix list: `~/workspace/security-audit.md` (owner copy). All 24 fixed
 2026-12-30, regression tests in `tests/test_security_audit.py`
-(37 tests total, all passing, discord.py 2.7.1 pinned and tested).
+(44 tests total after the final audit, all passing, discord.py 2.7.1 pinned and tested).
 
 ## Fixed in the 24-finding audit
 
@@ -40,6 +40,17 @@ whole-word blocked matching with separator-evasion catch, role-ID
 tiers beating role names, queue max 50 and per-user caps, kill
 refunds queued jobs, whole-server daily cap, ping-safe replies,
 report by owner DM, token from environment only.
+
+## Final audit fixes (after the 24)
+
+Private threads were actually public (discord.py ignores the type when
+a message is passed) - now created without a message and the asker is
+added. Concurrent messages could race past the queue cap and spam
+threads - a slot is now reserved before any await. Send failures
+refund, future cooldown timestamps cannot lock a user out, cooldown
+survives midnight, text/html attachments and bare discord.gg invites
+are refused, a PRIVATE_THREADS typo fails startup, blocked-word work
+is capped and cached, and exception text is never logged.
 
 ## Remaining risks (accepted, documented)
 
