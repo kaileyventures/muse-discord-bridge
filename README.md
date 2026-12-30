@@ -101,11 +101,16 @@ Out of the box the bridge answers with a stub reply, so you can test Discord, li
 | --- | --- | --- | --- |
 | `DISCORD_BOT_TOKEN` | Yes | none | Bot token from Developer Portal |
 | `OWNER_ID` | Yes | `0` | Your Discord user ID, exempt, owner commands |
-| `ALLOWED_CHANNELS` | No | empty = all channels | Comma-separated channel IDs |
+| `ALLOWED_CHANNELS` | Yes | empty = bot refuses to start | Comma-separated channel IDs, fail-closed |
 | `COOLDOWN_SECONDS` | No | `60` | Seconds between questions per user |
 | `BLOCKED_WORDS` | No | empty | Comma-separated refused words |
+| `MOD_ROLE_IDS` | No | empty | Mod role IDs, beat role names so a self-made 'mod' role gets nothing |
+| `NEW_ROLE_IDS` | No | empty | New member role IDs |
+| `DAILY_LIMIT_NEW` / `REGULAR` / `MOD` | No | 5 / 20 / 100 | Weighted daily limit per tier |
+| `GLOBAL_DAILY_LIMIT` | No | 500 | Whole-server weighted cap per day, 0 disables |
+| `LIMITS_FILE` | No | empty | Optional JSON file so daily limits survive a restart |
 
-Daily limits are `daily_limits` defaults in `src/bridge/config.py`. Role tiers match Discord role name, case-insensitive:
+Role tiers match the configured role IDs when set, otherwise Discord role name, case-insensitive:
 
 | Tier | Role names | Daily limit |
 | --- | --- | --- |
@@ -124,7 +129,10 @@ Daily limits are `daily_limits` defaults in `src/bridge/config.py`. Role tiers m
 | Daily, mod | 100 weighted | Resets new day |
 | Short question | counts 1 | Up to 800 chars, no file |
 | Long question | counts 2 | Over 800 chars |
-| Very long / file | counts 3 | Over 2000 chars or attachment, capped 3 |
+| Very long / file | counts 3 | Over 2000 chars, or 3+ files, capped 3 |
+| Whole server | 500 weighted/day | `GLOBAL_DAILY_LIMIT`, protects the owner limit |
+| Waiting queue | max 3 per user, 50 total | Extra questions refused and not counted |
+| Attachments | max 5, 10 MB each | Images, text, PDF and JSON only |
 
 Only questions passing filter and limit check are counted. Blocked or over-limit messages use no allowance.
 
@@ -194,7 +202,7 @@ flowchart TD
 
 In plain words: a member asks, the bridge makes sure the question is fair and not spam, then Muse answers inside that member's own thread. If a member asks too often, they simply get a polite "please wait" instead of an answer.
 
-**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **16/16 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
+**Current state:** security audit done in [SECURITY.md](.planning/SECURITY.md), tests **26/26 passing**, next step is the [live setup phase plan](.planning/phases/02-live-setup/PLAN.md).
 
 | Module | Job |
 | --- | --- |
@@ -215,8 +223,9 @@ muse-discord-bridge/
 ├── SETUP.md                   <- short setup checklist
 ├── ROADMAP.md                 <- phases, planning links
 ├── CHANGELOG.md               <- Added / Fixed / Improved
+├── LICENSE                    <- MIT licence
 ├── main.py                    <- entry point
-├── requirements.txt           <- discord.py>=2.3
+├── requirements.txt           <- discord.py>=2.3,<3.0
 ├── .env.example               <- env template
 ├── .gitignore
 ├── assets/
@@ -235,7 +244,8 @@ muse-discord-bridge/
 ├── tests/
 │   ├── test_limits.py
 │   ├── test_queue_filter_report.py
-│   └── test_audit_fixes.py
+│   ├── test_audit_fixes.py
+│   └── test_deep_audit.py
 └── .planning/
     ├── PLAN.md
     ├── PROJECT.md
@@ -262,7 +272,8 @@ muse-discord-bridge/
 - Set `ALLOWED_CHANNELS`; access is fail-closed, so empty or unlisted channels are ignored and the bot will not start without `OWNER_ID` and a channel list. See [SECURITY.md](.planning/SECURITY.md).
 - Owner commands only work for `OWNER_ID`.
 - Adapter is the only path to Muse. Big actions wait for owner approval in Muse; Discord can never approve them.
-- Replies trimmed to 1900 chars for Discord limits.
+- Long replies are sent in parts under Discord's limit, capped in total length, and cannot ping @everyone or roles.
+- Mod and new tiers can be locked to role IDs (`MOD_ROLE_IDS`, `NEW_ROLE_IDS`), a whole-server daily cap protects the owner limit, and attachments are capped by count, size and type.
 
 ## FAQ
 
@@ -290,7 +301,7 @@ muse-discord-bridge/
 
 ## License
 
-No license file included yet. Until one is added, all rights reserved by the owner; ask before reusing this code.
+MIT - see [LICENSE](LICENSE).
 
 ---
 
