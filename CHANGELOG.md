@@ -1,6 +1,7 @@
 # Changelog
 
 ## Added
+- Fully detailed README: install steps, usage, configuration, limits table, architecture diagram, project tree, security notes, FAQ
 - GSD markdown map: project, requirements, roadmap phases, state, codebase docs
 - Discord bridge bot with thread per conversation
 - Cooldown, role daily limits, question weighting, queue

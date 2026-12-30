@@ -1,37 +1,243 @@
-![muse-discord-bridge](assets/banner.webp)
+<p align="center">
+  <img src="./banner.svg" alt="discord-muse-bridge banner" width="100%" />
+</p>
+
+<p align="center">
+  <img src="assets/muse-icon.svg" alt="Muse icon" width="56" height="56">
+</p>
 
 # muse-discord-bridge
 
-Chat with your Muse personal agent from Discord, with limits that keep
-server use fair. Server members can ask questions, but cooldown and daily
-limits stop anyone from burning the owner's allowance.
+Chat with your Muse personal agent from Discord, with limits that keep server use fair. Server members can ask questions and get answers in their own thread, while a cooldown and daily limits stop anyone from burning the owner's Muse allowance.
+
+## What it is
+
+muse-discord-bridge is a small, modular Python bot that connects a Discord server to your Muse agent. A member posts a question in an allowed channel, the bridge opens a thread for that conversation, checks the member's limits, queues the question, passes it to Muse through a clean adapter interface, and posts the reply back in the thread.
+
+The owner keeps full control: no cooldown, no daily limit, only the owner can stop or revive the bridge and pull the daily usage report. Big actions still wait for owner approval inside Muse; Discord users cannot approve them.
 
 ## Features
 
-- Thread per conversation, files and photos both ways
-- 1 minute cooldown per user, owner exempt
-- Daily limits by role: new member 5, regular 20, mod 100
-- Long or file questions count 2-3, small questions count 1
-- One-by-one queue, no pile-up when many people ask at once
-- Blocked words and spam filter
-- Daily usage report for the owner: `!bridge report`
-- Kill switch: `!bridge kill`, revive with `!bridge revive`
-- Allowlisted channels only, token from environment only
+- **Thread per conversation** - every question gets its own Discord thread, follow-ups stay in one place
+- **Attachments both ways** - files and photos sent with a question are passed to Muse as attachment URLs
+- **1 minute cooldown per user** - 60 seconds between questions, bot replies with seconds left
+- **Daily limits by role** - new member 5, regular 20, mod 100, reset on a new day
+- **Owner exempt** - no cooldown, no daily limit
+- **Question weighting** - short counts 1, long (over 800 chars) counts 2, very long (over 2000 chars) or file counts 3, capped at 3
+- **One-by-one queue** - questions answered in order, no pile-up
+- **Spam and blocked-words filter** - blocked words, 3+ links, repeated-character spam refused before Muse
+- **Daily usage report** - owner sees weighted usage per user
+- **Kill switch** - owner stops and revives the bridge instantly
+- **Allowlisted channels only** - bot ignores every other channel
+- **Token from environment only** - never in code
 
-## How it works
+## How to use
 
-Discord message -> filter -> limit check -> queue -> Muse adapter -> reply
-in thread. The adapter is a clean interface in `src/bridge/adapter.py`;
-wire your own Muse connection there. Big actions still wait for owner
-approval inside Muse, Discord users cannot approve them.
+### Asking a question
 
-## Run
+1. Go to a channel where the bridge is allowed to work.
+2. Post your question as a normal message. You can attach files or photos. Mentioning the bot is not required.
+3. The bridge opens a thread named after you and posts the answer there.
+4. Ask follow-ups inside that same thread.
 
-See [SETUP.md](SETUP.md). Short version: set environment variables from
-`.env.example`, install `requirements.txt`, run `python3 main.py`.
+If you ask again too soon, the bot tells you how many cooldown seconds are left. If you hit your daily limit, it tells you your tier limit.
 
-## Project docs
+### Commands
+
+| Command | Who | What it does |
+| --- | --- | --- |
+| `!bridge report` | Owner only | Today's usage: weighted questions per user and total |
+| `!bridge kill` | Owner only | Stops the bridge, new questions get a stopped reply |
+| `!bridge revive` | Owner only | Starts the bridge again after a kill |
+
+## How to install
+
+### 1. Create the Discord bot
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications), choose **New Application**, name it e.g. `Muse`.
+2. Open **Bot** in the left sidebar, choose **Reset Token**, copy the token. Keep it private: environment variable only, never code, chat, or screenshot.
+3. Turn **Public Bot** off, so only you can add it to a server.
+4. Leave **Require OAuth2 Code Grant** off.
+5. Under **Privileged Gateway Intents**, turn **MESSAGE CONTENT INTENT** on. Without it the bot sees empty messages. Presence and Server Members intents are not needed.
+6. Optionally set avatar/description. `assets/muse-icon.svg` works well as avatar.
+
+### 2. Invite the bot
+
+1. Developer Portal, **OAuth2**, then **URL Generator**.
+2. Tick the `bot` scope only.
+3. Tick permissions: View Channel, Send Messages, Embed Links, Attach Files, Read Message History, Add Reactions, Create Public Threads, Send Messages in Threads, Manage Threads.
+4. Copy the generated URL, open it, pick your server, authorize.
+
+### 3. Get your IDs
+
+1. Discord **Settings**, **Advanced**, turn **Developer Mode** on.
+2. Right-click your name, **Copy User ID** - this is `OWNER_ID`.
+3. Right-click each allowed channel, **Copy Channel ID** - these go in `ALLOWED_CHANNELS`.
+
+### 4. Configure environment
+
+Copy values from `.env.example` into your environment:
+
+```bash
+export DISCORD_BOT_TOKEN="your-bot-token-here"
+export OWNER_ID="your-discord-user-id"
+export ALLOWED_CHANNELS="channel-id-1,channel-id-2"
+export COOLDOWN_SECONDS="60"
+export BLOCKED_WORDS="word1,word2"
+```
+
+### 5. Install and run
+
+```bash
+pip install -r requirements.txt
+python3 main.py
+```
+
+Only dependency is `discord.py>=2.3`. Missing token exits with a clear message.
+
+### 6. Wire the Muse adapter
+
+Out of the box the bridge answers with a stub reply, so you can test Discord, limits, and queue first. For real answers, subclass `MuseAdapter` in `src/bridge/adapter.py` and implement `ask(text, attachments, user_id, thread_id)` returning reply text. Discord side never talks to Muse directly. See [SETUP.md](SETUP.md).
+
+## Configuration
+
+| Variable | Required | Default | Meaning |
+| --- | --- | --- | --- |
+| `DISCORD_BOT_TOKEN` | Yes | none | Bot token from Developer Portal |
+| `OWNER_ID` | Yes | `0` | Your Discord user ID, exempt, owner commands |
+| `ALLOWED_CHANNELS` | No | empty = all channels | Comma-separated channel IDs |
+| `COOLDOWN_SECONDS` | No | `60` | Seconds between questions per user |
+| `BLOCKED_WORDS` | No | empty | Comma-separated refused words |
+
+Daily limits are `daily_limits` defaults in `src/bridge/config.py`. Role tiers match Discord role name, case-insensitive:
+
+| Tier | Role names | Daily limit |
+| --- | --- | --- |
+| New member | `new`, `new member` | 5 |
+| Regular | everyone else | 20 |
+| Mod | `mod`, `moderator`, `admin` | 100 |
+| Owner | your `OWNER_ID` | unlimited, no cooldown |
+
+## Limits explained
+
+| Rule | Value | Notes |
+| --- | --- | --- |
+| Cooldown | 60 seconds per user | Owner exempt, reply shows seconds left |
+| Daily, new member | 5 weighted | Resets new day |
+| Daily, regular | 20 weighted | Resets new day |
+| Daily, mod | 100 weighted | Resets new day |
+| Short question | counts 1 | Up to 800 chars, no file |
+| Long question | counts 2 | Over 800 chars |
+| Very long / file | counts 3 | Over 2000 chars or attachment, capped 3 |
+
+Only questions passing filter and limit check are counted. Blocked or over-limit messages use no allowance.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Discord member] -->|question in allowed channel| B[Bridge bot]
+    B --> C{Spam / blocked filter}
+    C -->|blocked| D[Refusal reply]
+    C -->|clean| E{Cooldown + daily limit}
+    E -->|over limit| F[Please wait reply]
+    E -->|allowed| G[Open thread]
+    G --> H[One-by-one queue]
+    H --> I[Muse adapter]
+    I --> J[Muse agent]
+    J -->|reply| I
+    I -->|post in thread| K[Discord thread]
+    L[Owner] -->|report / kill / revive| B
+```
+
+| Module | Job |
+| --- | --- |
+| `src/bridge/bot.py` | Discord client, threads, commands, wiring |
+| `src/bridge/config.py` | Environment configuration |
+| `src/bridge/limits.py` | Cooldown, daily limits, tiers, weighting |
+| `src/bridge/filter.py` | Blocked words and spam checks |
+| `src/bridge/queue_manager.py` | One-by-one queue, kill switch state |
+| `src/bridge/report.py` | Daily usage report text |
+| `src/bridge/adapter.py` | Muse adapter interface and stub |
+
+## Project structure
+
+```text
+muse-discord-bridge/
+├── banner.svg                 <- README banner
+├── README.md                  <- this file
+├── SETUP.md                   <- short setup checklist
+├── ROADMAP.md                 <- phases, planning links
+├── CHANGELOG.md               <- Added / Fixed / Improved
+├── main.py                    <- entry point
+├── requirements.txt           <- discord.py>=2.3
+├── .env.example               <- env template
+├── .gitignore
+├── assets/
+│   ├── banner.webp
+│   ├── banner-final.webp
+│   ├── muse-icon.svg          <- Muse icon, color
+│   └── muse-icon.png
+├── src/
+│   └── bridge/
+│       ├── __init__.py
+│       ├── adapter.py
+│       ├── bot.py
+│       ├── config.py
+│       ├── filter.py
+│       ├── limits.py
+│       ├── queue_manager.py
+│       └── report.py
+├── tests/
+│   └── test_limits.py
+└── .planning/
+    ├── PLAN.md
+    ├── PROJECT.md
+    ├── REQUIREMENTS.md
+    ├── ROADMAP.md
+    ├── STATE.md
+    └── codebase/
+        ├── ARCHITECTURE.md
+        ├── CONCERNS.md
+        ├── CONVENTIONS.md
+        ├── STACK.md
+        ├── STRUCTURE.md
+        └── TESTING.md
+```
+
+## Security notes
+
+- Token only in `DISCORD_BOT_TOKEN` env var. Never commit, paste in chat, or screenshot it.
+- Keep **Public Bot** off so strangers cannot add your bot and spend your allowance.
+- Set `ALLOWED_CHANNELS`; empty means bot answers in every visible channel.
+- Owner commands only work for `OWNER_ID`.
+- Adapter is the only path to Muse. Big actions wait for owner approval in Muse; Discord can never approve them.
+- Replies trimmed to 1900 chars for Discord limits.
+
+## FAQ
+
+**Do members need to mention the bot?** No. Any message in an allowed channel is a question with its own thread.
+
+**Why "Please wait"?** Cooldown still running or daily tier limit reached. Reply says which.
+
+**Why does a file question cost more?** Attachment and very long questions count 3, they cost more allowance.
+
+**Stop in a hurry?** Owner posts `!bridge kill`, revive with `!bridge revive`.
+
+**Who uses it most?** Owner posts `!bridge report`.
+
+**Stub replies only?** Real Muse not wired yet. Implement `ask()` in `src/bridge/adapter.py`.
+
+**Bot sees empty messages?** Turn on MESSAGE CONTENT INTENT, restart.
+
+**Change limits?** Cooldown via `COOLDOWN_SECONDS`, daily tiers in `src/bridge/config.py`.
+
+## Roadmap and changelog
 
 - [ROADMAP.md](ROADMAP.md)
 - [CHANGELOG.md](CHANGELOG.md)
-- Planning detail: [.planning/PLAN.md](.planning/PLAN.md)
+- Planning: [.planning/PROJECT.md](.planning/PROJECT.md), [.planning/REQUIREMENTS.md](.planning/REQUIREMENTS.md), [.planning/ROADMAP.md](.planning/ROADMAP.md), [.planning/STATE.md](.planning/STATE.md), [codebase map](.planning/codebase/ARCHITECTURE.md)
+
+## License
+
+No license file included yet. Until one is added, all rights reserved by the owner; ask before reusing this code.
