@@ -297,21 +297,19 @@ muse-discord-bridge/
 
 ## FAQ
 
-**Do members need to mention the bot?** No. Any message in an allowed channel is a question with its own thread.
-
-**Why "Please wait"?** Cooldown still running or daily tier limit reached. Reply says which.
-
-**Why does a file question cost more?** A file question counts 2, and 3+ files or a very long question counts 3.
-
-**Stop in a hurry?** Owner posts `!bridge kill`, revive with `!bridge revive`.
-
-**Who uses it most?** Owner posts `!bridge report` for today, `!bridge weekly` for the last 7 days.
-
-**Stub replies only?** Real Muse not wired yet. Implement `ask()` in `src/bridge/adapter.py`.
-
-**Bot sees empty messages?** Turn on MESSAGE CONTENT INTENT, restart.
-
-**Change limits?** Cooldown via `COOLDOWN_SECONDS`, daily tiers via `DAILY_LIMIT_NEW` / `REGULAR` / `MOD`, one member via `!bridge limit @user N` (undo with `!bridge limit @user reset`).
+| Question | Answer |
+| --- | --- |
+| Do I need to tag the bot? | No. Just write your question in the allowed channel. The bot opens a thread and answers there. |
+| Why does it say "Please wait"? | You asked too soon, or today's limit is over. The bot's DM tells you which one and how long to wait. |
+| Why does a file question count more? | A normal question counts 1. A question with a file, or a long question, counts 2. A very long question or 3+ files counts 3. |
+| How do I stop it fast? | Owner only: type `!bridge kill` to stop. Type `!bridge revive` to start it again. |
+| Who used it the most today? | Owner only: type `!bridge report`. The report comes to your DM. |
+| How was this week? | Owner only: type `!bridge weekly`. You get a simple chart of the last 7 days in your DM. |
+| Can I give one member more or less limit? | Yes, owner only: `!bridge limit @user 50` sets that member's daily limit. Use `0` to block them. Use `!bridge limit @user reset` to go back to normal. |
+| Why are replies fake / stub? | Real Muse is not connected yet. Connect it in `src/bridge/adapter.py` by writing the `ask()` part. |
+| Why does the bot see empty messages? | Turn on MESSAGE CONTENT INTENT in the Discord Developer Portal, then restart the bot. |
+| How do I change the limits for everyone? | Change `COOLDOWN_SECONDS` for the wait time, and `DAILY_LIMIT_NEW` / `REGULAR` / `MOD` for daily limits, then restart. |
+| Can everyone read my question? | Yes, threads are public by default. Set `PRIVATE_THREADS=1` if you want private threads. |
 
 ## Roadmap and changelog
 
