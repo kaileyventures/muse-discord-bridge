@@ -63,6 +63,8 @@ class FakeThread(Channel, Thread):
         self.archived, self.deleted, self.name, self.type = False, False, "", None
     async def delete(self):
         self.deleted = True
+    async def add_user(self, user):
+        self.added = getattr(self, "added", []) + [user.id]
     async def edit(self, archived=False):
         self.archived = archived
 
@@ -162,6 +164,8 @@ def test_owner_queue_cap_and_private_thread_and_members_intent():
         channel, owner = Channel(), Author(1, "Owner")
         await bot.on_message(Message(owner, channel, "hello"))
         assert channel.threads[0].type == "private"  # #5
+        assert channel.threads[0].added == [1]
+        assert not bot.questions.queue.empty()
         bot2 = make_bot()
         for i in range(10):
             await bot2.questions.submit(i, key=1, max_per_key=10)
