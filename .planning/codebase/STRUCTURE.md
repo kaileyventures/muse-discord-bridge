@@ -5,7 +5,7 @@ muse-discord-bridge/
   main.py                  entry point
   requirements.txt         discord.py>=2.3
   .env.example             config template, no secrets
-  banner.svg               README banner
+  banner-v2.svg               README banner
   src/bridge/
     config.py              env config
     limits.py              cooldown, daily limits, weighting
